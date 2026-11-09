@@ -207,34 +207,17 @@ export function getWallpaperBehindCss(opacity = 1): string {
         html body .monaco-workbench .minimap {
             opacity: .55 !important;
         }
-        /* 高对比度黑主题把标签页、输入框、按钮整块填成 #000，垫上壁纸之后
-           就是一块块纯黑方块。这里不把控件打透（打透会丢 hover、校验态和
-           边框），只把它引用的主题色换成「同色的半透明版本」——边框、hover、
-           校验仍然按主题规则走，只是底色不再是不透明的黑。
-           自定义属性不能自引用成环（--x: color-mix(..., var(--x)) 会失效），
-           所以先把主题值抄到一组 --bc-* 变量上，再在控件元素上覆写 --vscode-*。 */
-        html body .monaco-workbench {
-            --bc-input-bg: var(--vscode-input-background, transparent);
-            --bc-button-bg: var(--vscode-button-background, transparent);
-            --bc-button2-bg: var(--vscode-button-secondaryBackground, transparent);
-            --bc-tab-active-bg: var(--vscode-tab-activeBackground, transparent);
-            --bc-tab-inactive-bg: var(--vscode-tab-inactiveBackground, transparent);
+        /* 主题（尤其是高对比度黑）会把标签页、输入框、按钮、面板逐个填成近黑，
+           点名改一个漏一个。这里直接接管：工作台里除编辑器内容以外的元素都不再
+           自己上底色，壁纸才能处处透出来；编辑器内部保留底色，diff 与查找高亮照常。
+           主题里有 0,4,0 的 !important 规则（modern-ui 的 pane 底色），
+           所以要靠重复 .monaco-workbench 把特异性抬到 0,4,4 才压得住。 */
+        html body .monaco-workbench.monaco-workbench.monaco-workbench.monaco-workbench *:not(.monaco-editor):not(.monaco-editor *) {
+            background-color: transparent !important;
         }
-        html body .monaco-workbench .monaco-inputbox,
-        html body .monaco-workbench .scm-view .scm-editor {
-            --vscode-input-background: color-mix(in srgb, var(--bc-input-bg) 50%, transparent);
-        }
-        html body .monaco-workbench .monaco-button {
-            --vscode-button-background: color-mix(in srgb, var(--bc-button-bg) 65%, transparent);
-            --vscode-button-secondaryBackground: color-mix(in srgb, var(--bc-button2-bg) 65%, transparent);
-        }
-        html body .monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab {
-            --vscode-tab-inactiveBackground: color-mix(in srgb, var(--bc-tab-inactive-bg) 25%, transparent);
-            --vscode-tab-unfocusedInactiveBackground: color-mix(in srgb, var(--bc-tab-inactive-bg) 25%, transparent);
-        }
-        html body .monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab.active {
-            --vscode-tab-activeBackground: color-mix(in srgb, var(--bc-tab-active-bg) 40%, transparent);
-            --vscode-tab-unfocusedActiveBackground: color-mix(in srgb, var(--bc-tab-active-bg) 40%, transparent);
+        /* 上面那条会把滚动条滑块一起打透，滚动条就消失了，这里补回来。 */
+        html body .monaco-workbench.monaco-workbench .monaco-scrollable-element > .scrollbar > .slider {
+            background-color: var(--vscode-scrollbarSlider-background, rgba(128, 128, 128, .4)) !important;
         }
     `;
 }
