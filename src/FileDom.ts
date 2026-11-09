@@ -1482,7 +1482,7 @@ export class FileDom {
 
                     video.style.opacity = config.opacity + '';
                     video.style.filter = 'blur(' + config.blur + 'px)';
-                    video.style.mixBlendMode = config.blendMode;
+                    video.style.mixBlendMode = 'normal';
 
                     // A6: 视频切换同样支持淡入淡出（尊重系统"减少动态效果"）
                     if (config.transition) {

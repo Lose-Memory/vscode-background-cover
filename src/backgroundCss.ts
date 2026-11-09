@@ -151,6 +151,10 @@ export function getWallpaperBehindCss(): string {
             z-index: 0;
             pointer-events: none;
         }
+        /* 壁纸层已经垫在工作台下面，混合模式在这一层没有意义：
+           主题类名既不是 vs-dark 也不是 hc-black 时，auto 会退回 multiply，
+           与窗口黑底相乘就是纯黑（看起来＝壁纸完全不显示）。这里强制 normal。 */
+        body::before { mix-blend-mode: normal !important; }
         html body .monaco-workbench,
         html body .monaco-workbench .part,
         html body .monaco-workbench .part > .content,

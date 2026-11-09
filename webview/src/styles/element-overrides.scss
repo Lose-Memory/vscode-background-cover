@@ -64,7 +64,8 @@ html, body {
     border-bottom: var(--studio-divider) !important;
     background: linear-gradient(180deg, rgba(108,140,255,0.06), transparent);
 }
-.el-card__body { padding: 10px 12px !important; }
+/* 滑块拖到最右时按钮会探出 18px，卡片体不要因此冒出横向滚动条 */
+.el-card__body { padding: 10px 12px !important; overflow-x: hidden; }
 
 /* ===== Buttons ===== */
 .el-button {
