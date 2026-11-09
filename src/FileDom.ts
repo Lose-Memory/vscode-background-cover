@@ -457,7 +457,7 @@ export class FileDom {
         this.filePath = JS_FILE_PATH;
         this.imagePath = imagePath;
         this.sourceImagePath = imagePath;
-        this.imageOpacity = Math.min(opacity, 0.8);
+        this.imageOpacity = Math.min(opacity, 1);
         this.sizeModel = sizeModel || "cover";
         this.blur = blur;
         this.blendModel = blendModel || this.workConfig.get('blendModel', '');
@@ -1365,7 +1365,7 @@ export class FileDom {
 
     // 获取css内容
     private getCss(): string {
-        const opacity = Math.min(this.imageOpacity, 0.8);
+        const opacity = Math.min(this.imageOpacity, 1);
         const { sizeModelVal, repeatVal, positionVal } = this.getCssStyles();
 
         let rawPath = this.imagePath;
@@ -1399,7 +1399,7 @@ export class FileDom {
             ${jsonConfig}
             /*background-cover-video-end*/
             ${resolveThemeBlendRules(this.blendModel)}
-            ${getWallpaperBehindCss()}
+            ${getWallpaperBehindCss(opacity)}
             ${getCorruptionWarningCss()}
             `;
         }
@@ -1424,7 +1424,7 @@ export class FileDom {
             ${getTransitionDeclaration(this.transitionEnabled)}
         }
         ${resolveThemeBlendRules(this.blendModel)}
-        ${getWallpaperBehindCss()}
+        ${getWallpaperBehindCss(opacity)}
         ${getTransitionReducedMotionCss(this.transitionEnabled)}
         ${getCorruptionWarningCss()}
         `;

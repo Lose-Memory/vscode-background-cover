@@ -428,7 +428,9 @@ export class PickList {
             { value: 0.5,  label: '50%' },
             { value: 0.6,  label: '60%' },
             { value: 0.7,  label: '70%' },
-            { value: 0.8,  label: '80%（最大）' },
+            { value: 0.8,  label: '80%' },
+            { value: 0.9,  label: '90%' },
+            { value: 1,    label: '100%（最亮）' },
         ];
         this.showSliderPicker(
             'opacity',
@@ -565,8 +567,8 @@ export class PickList {
                 promptString = '输入图片或目录路径：支持 ~ / ${ENV} 变量，目录会随机取一张图片';
                 break;
             case InputType.Opacity:
-                placeString = '输入不透明度：0 - 0.8，当前 (' + this.opacity + ')';
-                promptString = '设置图片不透明度：0 - 0.8,当前值：' + this.opacity;
+                placeString = '输入不透明度：0 - 1，当前 (' + this.opacity + ')';
+                promptString = '设置图片不透明度：0 - 1,当前值：' + this.opacity;
                 break;
             case InputType.Blur:
                 placeString = '输入模糊度：0 - 100，当前 (' + this.blur + ')';
@@ -601,8 +603,8 @@ export class PickList {
             }
         } else if (type === InputType.Opacity) {
             const isOpacity = parseFloat(value);
-            if (isOpacity < 0 || isOpacity > 0.8 || isNaN(isOpacity)) {
-                window.showWarningMessage('不透明度范围：0 - 0.8！');
+            if (isOpacity < 0 || isOpacity > 1 || isNaN(isOpacity)) {
+                window.showWarningMessage('不透明度范围：0 - 1！');
                 return false;
             }
         } else if (type === InputType.Blur) {

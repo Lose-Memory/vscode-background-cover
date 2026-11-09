@@ -117,8 +117,10 @@ export function resolveThemeBlendRules(mode: string): string {
  * - 壁纸层放到 `.monaco-workbench` 下方（壁纸 z-index 0，工作台自身 z-index 1）；
  * - 面板底色打透，壁纸从面板下面透出来；
  * - 壁纸与工作台之间再铺一层统一的压底（body::after），把壁纸整体压到固定的
- *   可读性下限。压底强度取 DSH 实测值：深色 0.59、浅色 0.45 —— 壁纸再亮，
- *   底色亮度也只有 41% / 55%，文字对比度不会低于约 4.6:1。
+ *   可读性下限。压底强度取 DSH 实测值：深色 0.59、浅色 0.45 —— 壁纸拉满时，
+ *   底色亮度只有 41% / 55%，文字对比度不会低于约 4.6:1。
+ * - 压底强度随透明度等比缩放：透明度调低时壁纸本来就淡，压底也跟着减弱，
+ *   否则界面会被一层固定的暗膜整体压暗（透明度 0 时应当恢复主题原样）。
  * 文字本身的颜色、阴影、字号一律不动。
  *
  * 为什么能压过主题色：主题背景色是运行时注入的样式表（非 !important），
@@ -135,11 +137,15 @@ export const SCRIM_CSS_VAR = '--background-cover-scrim';
 const SCRIM_DARK = 0.59;
 const SCRIM_LIGHT = 0.45;
 
-export function getWallpaperBehindCss(): string {
+export function getWallpaperBehindCss(opacity = 1): string {
+    // 压底强度按壁纸不透明度等比缩放，透明度为 0 时不压底（恢复主题原样）。
+    const scale = Math.min(Math.max(opacity, 0), 1);
+    const darkScrim = Number((SCRIM_DARK * scale).toFixed(3));
+    const lightScrim = Number((SCRIM_LIGHT * scale).toFixed(3));
     return `
-        body { ${SCRIM_CSS_VAR}: rgba(0, 0, 0, ${SCRIM_DARK}); }
+        body { ${SCRIM_CSS_VAR}: rgba(0, 0, 0, ${darkScrim}); }
         body:has(> .monaco-workbench.vs),
-        body:has(> .monaco-workbench.hc-light) { ${SCRIM_CSS_VAR}: rgba(255, 255, 255, ${SCRIM_LIGHT}); }
+        body:has(> .monaco-workbench.hc-light) { ${SCRIM_CSS_VAR}: rgba(255, 255, 255, ${lightScrim}); }
         body::after {
             content: "";
             position: absolute;
