@@ -2,7 +2,7 @@
     "name": "background-cover",
     "displayName": "background-cover",
     "description": "Add a picture you like to cover the entire vscode background (Hot Reload Supported). / 添加你喜欢的图片覆盖整个vscode背景（支持热更新）",
-    "version": "3.10.2",
+    "version": "3.10.3",
     "publisher": "manasxx",
     "engines": {
         "vscode": "^1.38.0"
@@ -64,10 +64,10 @@
             "properties": {
                 "backgroundCover.opacity": {
                     "type": "number",
-                    "maximum": 1,
+                    "maximum": 0.8,
                     "minimum": 0,
                     "default": 0.2,
-                    "description": "背景透明度（0 - 1）"
+                    "description": "背景透明度（0 - 0.8）"
                 },
                 "backgroundCover.blur": {
                     "type": "number",
@@ -75,11 +75,6 @@
                     "minimum": 0,
                     "default": 0,
                     "description": "背景模糊（0 - 100）"
-                },
-                "backgroundCover.textOutline": {
-                    "type": "boolean",
-                    "default": true,
-                    "description": "文字描边：给工作台文字加深色（浅色主题为浅色）描边，壁纸很亮时字依然清晰"
                 },
                 "backgroundCover.imagePath": {
                     "type": "string",
