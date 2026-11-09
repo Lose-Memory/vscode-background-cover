@@ -74,7 +74,7 @@
                 <label>{{ t('opacity') }}</label>
                 <el-slider
                     :model-value="config.opacity"
-                    :min="0" :max="0.8" :step="0.01"
+                    :min="0" :max="1" :step="0.01"
                     :format-tooltip="formatOpacity"
                     @input="onOpacityInput"
                 />

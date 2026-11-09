@@ -13,8 +13,10 @@ import { detectPatchStateFromFile, PatchState, BOOTSTRAP_VERSION } from './patch
 import { expandPathVariables, hasFileExtension, isVideoFile, pickRandomFromFolder } from './pathUtil';
 import {
     getCorruptionWarningCss,
+    getTextOutlineCss,
     getTransitionDeclaration,
     getTransitionReducedMotionCss,
+    getWallpaperBehindCss,
     resolveBlendModeDeclaration,
     resolveBlendModeValue,
     resolveThemeBlendRules
@@ -422,6 +424,8 @@ export class FileDom {
     private readonly systemType: string;
     private readonly forceHttpsUpgrade: boolean;
     private readonly transitionEnabled: boolean;
+    /** 文字描边：亮壁纸上也能看清字。 */
+    private readonly textOutline: boolean;
     private readonly shouldApply: () => boolean;
     private readonly windowCssFilePath: string;
     public readonly windowCssToken: string;
@@ -456,7 +460,7 @@ export class FileDom {
         this.filePath = JS_FILE_PATH;
         this.imagePath = imagePath;
         this.sourceImagePath = imagePath;
-        this.imageOpacity = Math.min(opacity, 0.8);
+        this.imageOpacity = Math.min(opacity, 1);
         this.sizeModel = sizeModel || "cover";
         this.blur = blur;
         this.blendModel = blendModel || this.workConfig.get('blendModel', '');
@@ -464,6 +468,7 @@ export class FileDom {
         this.forceHttpsUpgrade = this.workConfig.get('forceHttpsUpgrade', true);
         // 背景切换动画始终启用；仍尊重系统减少动态效果设置。
         this.transitionEnabled = true;
+        this.textOutline = this.workConfig.get('textOutline', true);
         this.shouldApply = shouldApply;
         // 共用模式(perWindowBackground=false)下直接写共享 CSS 文件，并用固定 token
         // 让注入端把 __backgroundCoverCssUrl 复位到共享地址。
@@ -1364,7 +1369,7 @@ export class FileDom {
 
     // 获取css内容
     private getCss(): string {
-        const opacity = Math.min(this.imageOpacity, 0.8);
+        const opacity = Math.min(this.imageOpacity, 1);
         const { sizeModelVal, repeatVal, positionVal } = this.getCssStyles();
 
         let rawPath = this.imagePath;
@@ -1398,6 +1403,8 @@ export class FileDom {
             ${jsonConfig}
             /*background-cover-video-end*/
             ${resolveThemeBlendRules(this.blendModel)}
+            ${getWallpaperBehindCss()}
+            ${getTextOutlineCss(this.textOutline)}
             ${getCorruptionWarningCss()}
             `;
         }
@@ -1415,13 +1422,15 @@ export class FileDom {
             background-position: ${positionVal};
             opacity:${opacity};
             background-image:url('${cssPath}');
-            z-index: 2;
+            z-index: 0;
             pointer-events: none;
             filter: blur(${this.blur}px);
             ${resolveBlendModeDeclaration(this.blendModel)}
             ${getTransitionDeclaration(this.transitionEnabled)}
         }
         ${resolveThemeBlendRules(this.blendModel)}
+        ${getWallpaperBehindCss()}
+        ${getTextOutlineCss(this.textOutline)}
         ${getTransitionReducedMotionCss(this.transitionEnabled)}
         ${getCorruptionWarningCss()}
         `;
@@ -1463,7 +1472,7 @@ export class FileDom {
                         video.style.width = '100%';
                         video.style.height = '100%';
                         video.style.objectFit = 'cover';
-                        video.style.zIndex = '2';
+                        video.style.zIndex = '0';
                         video.style.pointerEvents = 'none';
                         doc.body.prepend(video);
                     }

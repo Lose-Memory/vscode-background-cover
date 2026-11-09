@@ -5,6 +5,8 @@
  *   （16 种语言全覆盖，用户完全无感）；
  * - resolveBlendModeDeclaration / resolveThemeBlendRules：auto 混合模式改为 CSS 变量 +
  *   `:has()` 主题感知，主题切换由 CSS 即时生效，不再需要扩展侧监听/重打补丁；
+ * - getWallpaperBehindCss：壁纸层垫到工作台下方时，把面板底色打透（壁纸整块可见）；
+ * - getTextOutlineCss：文字描边，亮壁纸上也能看清字；
  * - getTransitionCss：背景切换的淡入淡出过渡（尊重系统的"减少动态效果"设置）。
  *
  * 纯逻辑模块，不依赖 vscode API，方便单元测试。
@@ -108,6 +110,89 @@ export function resolveThemeBlendRules(mode: string): string {
         body { ${BLEND_CSS_VAR}: multiply; }
         body:has(> .monaco-workbench.vs-dark) { ${BLEND_CSS_VAR}: lighten; }
         body:has(> .monaco-workbench.hc-black) { ${BLEND_CSS_VAR}: lighten; }
+    `;
+}
+
+// ---- 壁纸垫底：面板透出壁纸 ----------------------------------------------------
+/**
+ * 壁纸层在 `.monaco-workbench` 下方（壁纸 z-index 0，工作台自身 z-index 1）。
+ * 面板底色原本不透明，会把壁纸整块挡住，所以这里统一打透。
+ *
+ * 为什么能压过主题色：主题背景色是运行时注入的样式表（非 !important），
+ * 任何 !important 声明都赢它；只有 modern-ui / floating-panels 的少量
+ * `!important` 规则需要靠特异性压过（最高到 0,5,0），所以 pane 的两组规则
+ * 显式带上 `.part.sidebar` / `.part.auxiliarybar`，`.part` 本身的规则则
+ * 重复一次 `.monaco-workbench` 抬高特异性。
+ *
+ * 刻意保留不透明的：标签页、输入框、下拉、通知、终端 —— 需要实底才可读。
+ */
+export function getWallpaperBehindCss(): string {
+    return `
+        html body .monaco-workbench,
+        html body .monaco-workbench .part,
+        html body .monaco-workbench .part > .content,
+        html body .monaco-workbench .part > .title,
+        html body .monaco-workbench .part.sidebar > .title,
+        html body .monaco-workbench .part.auxiliarybar > .title,
+        html body .monaco-workbench .part.editor > .content .editor-group-container,
+        html body .monaco-workbench .part.editor > .content .editor-group-container > .title,
+        html body .monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-and-actions-container,
+        html body .monaco-workbench .monaco-editor,
+        html body .monaco-workbench .monaco-grid-view,
+        html body .monaco-workbench .editor-container,
+        html body .monaco-workbench .monaco-editor .monaco-editor-background,
+        html body .monaco-workbench .monaco-editor .margin,
+        html body .monaco-workbench .part.panel > .content .monaco-editor,
+        html body .monaco-workbench .part.panel > .content .monaco-editor .monaco-editor-background,
+        html body .monaco-workbench .part.panel > .content .monaco-editor .margin,
+        html body .monaco-workbench .part.auxiliarybar > .content .monaco-editor,
+        html body .monaco-workbench .part.auxiliarybar > .content .monaco-editor .monaco-editor-background,
+        html body .monaco-workbench .part.auxiliarybar > .content .monaco-editor .margin,
+        /* 侧栏 / 辅助栏 / 面板自身的底色由 modern-ui 的 0,4,0 !important 规则上色，
+           普通 html body .monaco-workbench .part.sidebar 只有 0,3,2，压不住；
+           多带一个 .monaco-workbench 提到 0,4,2 才生效。 */
+        html body .monaco-workbench.monaco-workbench .part.sidebar,
+        html body .monaco-workbench.monaco-workbench .part.auxiliarybar,
+        html body .monaco-workbench.monaco-workbench .part.panel,
+        html body .monaco-workbench.monaco-workbench .part.editor,
+        html body .monaco-workbench.monaco-workbench .part.activitybar,
+        html body .monaco-workbench.monaco-workbench .part.statusbar,
+        html body .monaco-workbench.monaco-workbench .part.titlebar,
+        html body .monaco-workbench .monaco-pane-view .pane,
+        html body .monaco-workbench .monaco-pane-view .pane > .pane-header,
+        html body .monaco-workbench.modern-ui .part.sidebar .monaco-pane-view .pane,
+        html body .monaco-workbench.modern-ui .part.auxiliarybar .monaco-pane-view .pane,
+        html body .monaco-workbench.modern-ui .part.sidebar .monaco-pane-view .pane > .pane-header,
+        html body .monaco-workbench.modern-ui .part.auxiliarybar .monaco-pane-view .pane > .pane-header {
+            background-color: transparent !important;
+        }
+    `;
+}
+
+// ---- 文字描边 ----------------------------------------------------------------
+/** 文字描边色变量：深色主题下描深色边，浅色主题下描浅色边。 */
+export const TEXT_OUTLINE_VAR = '--background-cover-text-outline';
+
+/**
+ * 文字描边（四向 1px 硬描边 + 2px 柔光），让亮壁纸上的字依然清晰。
+ * 挂在 `.monaco-workbench` 上随继承覆盖全部文本与 codicon 图标。
+ */
+export function getTextOutlineCss(enabled: boolean): string {
+    if (!enabled) {
+        return '';
+    }
+    return `
+        body { ${TEXT_OUTLINE_VAR}: rgba(0, 0, 0, 0.85); }
+        body:has(> .monaco-workbench.vs),
+        body:has(> .monaco-workbench.hc-light) { ${TEXT_OUTLINE_VAR}: rgba(255, 255, 255, 0.9); }
+        html body .monaco-workbench {
+            text-shadow:
+                -1px 0 0 var(${TEXT_OUTLINE_VAR}),
+                 1px 0 0 var(${TEXT_OUTLINE_VAR}),
+                 0 -1px 0 var(${TEXT_OUTLINE_VAR}),
+                 0  1px 0 var(${TEXT_OUTLINE_VAR}),
+                 0 0 2px var(${TEXT_OUTLINE_VAR});
+        }
     `;
 }
 

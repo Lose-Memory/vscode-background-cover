@@ -106,6 +106,10 @@ export function activate(context: ExtensionContext) {
 			// 并把注入端的地址复位。其余窗口各自收到同一事件后自行处理。
 			void PickList.applyCurrentBackground();
 		}
+		if (e.affectsConfiguration('backgroundCover.textOutline')) {
+			// 描边是生成进样式表的，改开关需要重写一次 CSS 才能生效（不用重载窗口）。
+			void PickList.applyCurrentBackground();
+		}
 		if (e.affectsConfiguration('backgroundCover.activePlaylist')) {
 			// 切换播放列表：立刻从新列表随机换一张，让用户马上看到变化。
 			void PickList.applyActivePlaylist();

@@ -428,7 +428,9 @@ export class PickList {
             { value: 0.5,  label: '50%' },
             { value: 0.6,  label: '60%' },
             { value: 0.7,  label: '70%' },
-            { value: 0.8,  label: '80%（最大）' },
+            { value: 0.8,  label: '80%' },
+            { value: 0.9,  label: '90%' },
+            { value: 1,    label: '100%（最大）' },
         ];
         this.showSliderPicker(
             'opacity',
@@ -601,8 +603,8 @@ export class PickList {
             }
         } else if (type === InputType.Opacity) {
             const isOpacity = parseFloat(value);
-            if (isOpacity < 0 || isOpacity > 0.8 || isNaN(isOpacity)) {
-                window.showWarningMessage('不透明度范围：0 - 0.8！');
+            if (isOpacity < 0 || isOpacity > 1 || isNaN(isOpacity)) {
+                window.showWarningMessage('不透明度范围：0 - 1！');
                 return false;
             }
         } else if (type === InputType.Blur) {
