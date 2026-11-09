@@ -14,6 +14,7 @@ import { expandPathVariables, hasFileExtension, isVideoFile, pickRandomFromFolde
 import {
     getCorruptionWarningCss,
     getTransitionDeclaration,
+    getWallpaperBehindCss,
     getTransitionReducedMotionCss,
     resolveBlendModeDeclaration,
     resolveBlendModeValue,
@@ -1398,6 +1399,7 @@ export class FileDom {
             ${jsonConfig}
             /*background-cover-video-end*/
             ${resolveThemeBlendRules(this.blendModel)}
+            ${getWallpaperBehindCss()}
             ${getCorruptionWarningCss()}
             `;
         }
@@ -1415,13 +1417,14 @@ export class FileDom {
             background-position: ${positionVal};
             opacity:${opacity};
             background-image:url('${cssPath}');
-            z-index: 2;
+            z-index: 0;
             pointer-events: none;
             filter: blur(${this.blur}px);
             ${resolveBlendModeDeclaration(this.blendModel)}
             ${getTransitionDeclaration(this.transitionEnabled)}
         }
         ${resolveThemeBlendRules(this.blendModel)}
+        ${getWallpaperBehindCss()}
         ${getTransitionReducedMotionCss(this.transitionEnabled)}
         ${getCorruptionWarningCss()}
         `;
@@ -1463,7 +1466,7 @@ export class FileDom {
                         video.style.width = '100%';
                         video.style.height = '100%';
                         video.style.objectFit = 'cover';
-                        video.style.zIndex = '2';
+                        video.style.zIndex = '0';
                         video.style.pointerEvents = 'none';
                         doc.body.prepend(video);
                     }

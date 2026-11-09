@@ -111,6 +111,95 @@ export function resolveThemeBlendRules(mode: string): string {
     `;
 }
 
+// ---- 壁纸垫底 + 可读性压底 ------------------------------------------------------
+/**
+ * 壁纸垫底方案（思路来自 DSH 桌面端的 wallpaper-engine）：
+ * - 壁纸层放到 `.monaco-workbench` 下方（壁纸 z-index 0，工作台自身 z-index 1）；
+ * - 面板底色打透，壁纸从面板下面透出来；
+ * - 壁纸与工作台之间再铺一层统一的压底（body::after），把壁纸整体压到固定的
+ *   可读性下限。压底强度取 DSH 实测值：深色 0.59、浅色 0.45 —— 壁纸再亮，
+ *   底色亮度也只有 41% / 55%，文字对比度不会低于约 4.6:1。
+ * 文字本身的颜色、阴影、字号一律不动。
+ *
+ * 为什么能压过主题色：主题背景色是运行时注入的样式表（非 !important），
+ * 任何 !important 声明都赢它；只有 modern-ui / floating-panels 的少量
+ * `!important` 规则需要靠特异性压过（最高到 0,5,0），所以 pane 的两组规则
+ * 显式带上 `.part.sidebar` / `.part.auxiliarybar`，`.part` 本身的规则则
+ * 重复一次 `.monaco-workbench` 抬高特异性。
+ *
+ * 刻意保留不透明的：标签页、输入框、下拉、通知、终端 —— 需要实底才可读。
+ */
+export const SCRIM_CSS_VAR = '--background-cover-scrim';
+
+/** 压底强度（等效不透明度），与 DSH wallpaper-engine 的 READABILITY_FLOOR 对齐。 */
+const SCRIM_DARK = 0.59;
+const SCRIM_LIGHT = 0.45;
+
+export function getWallpaperBehindCss(): string {
+    return `
+        body { ${SCRIM_CSS_VAR}: rgba(0, 0, 0, ${SCRIM_DARK}); }
+        body:has(> .monaco-workbench.vs),
+        body:has(> .monaco-workbench.hc-light) { ${SCRIM_CSS_VAR}: rgba(255, 255, 255, ${SCRIM_LIGHT}); }
+        body::after {
+            content: "";
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: var(${SCRIM_CSS_VAR});
+            z-index: 0;
+            pointer-events: none;
+        }
+        html body .monaco-workbench,
+        html body .monaco-workbench .part,
+        html body .monaco-workbench .part > .content,
+        html body .monaco-workbench .part > .title,
+        html body .monaco-workbench .part.sidebar > .title,
+        html body .monaco-workbench .part.auxiliarybar > .title,
+        html body .monaco-workbench .part.editor > .content .editor-group-container,
+        html body .monaco-workbench .part.editor > .content .editor-group-container > .title,
+        html body .monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-and-actions-container,
+        html body .monaco-workbench .monaco-editor,
+        html body .monaco-workbench .monaco-grid-view,
+        html body .monaco-workbench .editor-container,
+        html body .monaco-workbench .monaco-editor .monaco-editor-background,
+        html body .monaco-workbench .monaco-editor .margin,
+        html body .monaco-workbench .monaco-breadcrumbs,
+        html body .monaco-workbench .monaco-list-rows,
+        /* 缩略图是一块画布，底色由 Monaco 画进 canvas，CSS 改不掉；
+           半透明后它才不会在壁纸上糊成一条黑带。 */
+        html body .monaco-workbench .minimap,
+        html body .monaco-workbench .part.panel > .content .monaco-editor,
+        html body .monaco-workbench .part.panel > .content .monaco-editor .monaco-editor-background,
+        html body .monaco-workbench .part.panel > .content .monaco-editor .margin,
+        html body .monaco-workbench .part.auxiliarybar > .content .monaco-editor,
+        html body .monaco-workbench .part.auxiliarybar > .content .monaco-editor .monaco-editor-background,
+        html body .monaco-workbench .part.auxiliarybar > .content .monaco-editor .margin,
+        /* 侧栏 / 辅助栏 / 面板自身的底色由 modern-ui 的 0,4,0 !important 规则上色，
+           普通 html body .monaco-workbench .part.sidebar 只有 0,3,2，压不住；
+           多带一个 .monaco-workbench 提到 0,4,2 才生效。 */
+        html body .monaco-workbench.monaco-workbench .part.sidebar,
+        html body .monaco-workbench.monaco-workbench .part.auxiliarybar,
+        html body .monaco-workbench.monaco-workbench .part.panel,
+        html body .monaco-workbench.monaco-workbench .part.editor,
+        html body .monaco-workbench.monaco-workbench .part.activitybar,
+        html body .monaco-workbench.monaco-workbench .part.statusbar,
+        html body .monaco-workbench.monaco-workbench .part.titlebar,
+        html body .monaco-workbench .monaco-pane-view .pane,
+        html body .monaco-workbench .monaco-pane-view .pane > .pane-header,
+        html body .monaco-workbench.modern-ui .part.sidebar .monaco-pane-view .pane,
+        html body .monaco-workbench.modern-ui .part.auxiliarybar .monaco-pane-view .pane,
+        html body .monaco-workbench.modern-ui .part.sidebar .monaco-pane-view .pane > .pane-header,
+        html body .monaco-workbench.modern-ui .part.auxiliarybar .monaco-pane-view .pane > .pane-header {
+            background-color: transparent !important;
+        }
+        html body .monaco-workbench .minimap {
+            opacity: .55 !important;
+        }
+    `;
+}
+
 // ---- 过渡动画 ----------------------------------------------------------------
 /**
  * 背景层过渡动画声明（放在 body::before 规则内部）。开关关闭时不输出。
