@@ -207,6 +207,35 @@ export function getWallpaperBehindCss(opacity = 1): string {
         html body .monaco-workbench .minimap {
             opacity: .55 !important;
         }
+        /* 高对比度黑主题把标签页、输入框、按钮整块填成 #000，垫上壁纸之后
+           就是一块块纯黑方块。这里不把控件打透（打透会丢 hover、校验态和
+           边框），只把它引用的主题色换成「同色的半透明版本」——边框、hover、
+           校验仍然按主题规则走，只是底色不再是不透明的黑。
+           自定义属性不能自引用成环（--x: color-mix(..., var(--x)) 会失效），
+           所以先把主题值抄到一组 --bc-* 变量上，再在控件元素上覆写 --vscode-*。 */
+        html body .monaco-workbench {
+            --bc-input-bg: var(--vscode-input-background, transparent);
+            --bc-button-bg: var(--vscode-button-background, transparent);
+            --bc-button2-bg: var(--vscode-button-secondaryBackground, transparent);
+            --bc-tab-active-bg: var(--vscode-tab-activeBackground, transparent);
+            --bc-tab-inactive-bg: var(--vscode-tab-inactiveBackground, transparent);
+        }
+        html body .monaco-workbench .monaco-inputbox,
+        html body .monaco-workbench .scm-view .scm-editor {
+            --vscode-input-background: color-mix(in srgb, var(--bc-input-bg) 50%, transparent);
+        }
+        html body .monaco-workbench .monaco-button {
+            --vscode-button-background: color-mix(in srgb, var(--bc-button-bg) 65%, transparent);
+            --vscode-button-secondaryBackground: color-mix(in srgb, var(--bc-button2-bg) 65%, transparent);
+        }
+        html body .monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab {
+            --vscode-tab-inactiveBackground: color-mix(in srgb, var(--bc-tab-inactive-bg) 25%, transparent);
+            --vscode-tab-unfocusedInactiveBackground: color-mix(in srgb, var(--bc-tab-inactive-bg) 25%, transparent);
+        }
+        html body .monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab.active {
+            --vscode-tab-activeBackground: color-mix(in srgb, var(--bc-tab-active-bg) 40%, transparent);
+            --vscode-tab-unfocusedActiveBackground: color-mix(in srgb, var(--bc-tab-active-bg) 40%, transparent);
+        }
     `;
 }
 
