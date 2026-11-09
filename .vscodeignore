@@ -2,6 +2,7 @@
 .vscode-test/**
 .claude/**
 .temp/**
+docs/**
 *.vsix
 out/test/**
 out/**/*.map
