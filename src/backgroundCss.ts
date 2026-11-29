@@ -247,6 +247,9 @@ export function getWallpaperBehindCss(): string {
         .monaco-workbench {
             --modern-ui-shell-background: transparent !important;
             --vscode-modernUI-shellBackground: transparent !important;
+            /* modern-ui 连接式标签条：主题会在运行时把这个变量算成不透明色写进
+               样式表，变量层打透压不住，终端面板的标题栏会留一条黑带。 */
+            --modern-ui-connected-tab-strip-background: transparent !important;
 ${transparentVars}
 ${overlayVars}
         }
