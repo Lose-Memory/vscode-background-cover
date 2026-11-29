@@ -33,6 +33,7 @@ import {
     BackgroundApplyCancelledError,
     BackgroundPatchError
 } from './downloadError';
+import { ensureTransparentTerminalBackground, restoreTerminalBackground } from './terminalBackground';
 
 export {
     BackgroundApplyCancelledError,
@@ -562,6 +563,8 @@ export class FileDom {
 
         const patched = await this.applyPatch();
         if (patched) {
+            // 终端是 WebGL canvas，CSS 打不透；把主题的终端背景色置为全透明。
+            await ensureTransparentTerminalBackground();
             // 视频背景依赖渲染层 fetch(vscode-file://).blob() 播放，须放行 CSP 的
             // media-src。主窗口 + 辅助窗口(sessions) 的 HTML 都要同步处理，
             // 缺文件（老版本 VSCode）时静默跳过。
@@ -976,6 +979,8 @@ export class FileDom {
                 console.warn('[FileDom] Failed to restore media CSP:', e);
             }
 
+            await restoreTerminalBackground();
+
             return true;
         } catch (error) {
             await window.showErrorMessage(`卸载失败: ${error}`);
@@ -989,6 +994,7 @@ export class FileDom {
             await this.writeWithPermission(this.windowCssFilePath, '');
             // 首帧用的共享文件也要清掉，否则重启时会先显示被清除的旧背景。
             await this.syncSharedCssFallback('');
+            await restoreTerminalBackground();
             this.requiresReload = false;
             return true;
         } catch (error) {
