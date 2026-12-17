@@ -95,5 +95,6 @@ export default {
 
     themeOverwatchShort:    '守望',
     logoAlt:                '扩展图标',
-    previewAlt:             '当前背景预览'
+    previewAlt:             '当前背景预览',
+    copyImageNameHint:      '点击复制当前壁纸文件名'
 };

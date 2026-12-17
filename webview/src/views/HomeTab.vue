@@ -21,7 +21,12 @@
                 </div>
             </div>
             <div class="preview-meta">
-                <span class="meta-label">{{ t('currentBackground') }}</span>
+                <button
+                    type="button"
+                    class="meta-label meta-label-copy"
+                    :title="t('copyImageNameHint')"
+                    @click="onCopyImageName"
+                >{{ t('currentBackground') }}</button>
                 <span class="meta-path" :title="config.imagePath">
                     {{ shortPath || t('notSet') }}
                 </span>
@@ -186,6 +191,10 @@ function onBlurInput(v: number) {
 function onPick()    { bridge.post({ type: 'runAction', action: ActionType.SelectPictures }); }
 function onClear()   { bridge.post({ type: 'runAction', action: ActionType.CloseBackground }); }
 function onRefresh() { bridge.post({ type: 'runAction', action: ActionType.UpdateBackground }); }
+function onCopyImageName() {
+    if (!config.imagePath) { return; }
+    bridge.post({ type: 'copyImageName' });
+}
 </script>
 
 <style lang="scss" scoped>
@@ -253,6 +262,23 @@ function onRefresh() { bridge.post({ type: 'runAction', action: ActionType.Updat
     font-size: 11px;
 }
 .meta-label { color: var(--vscode-descriptionForeground); flex-shrink: 0; }
+
+.meta-label-copy {
+    appearance: none;
+    background: none;
+    border: none;
+    padding: 0;
+    font: inherit;
+    cursor: pointer;
+    &:hover {
+        color: var(--studio-accent);
+        text-decoration: underline;
+    }
+    &:focus-visible {
+        outline: 1px solid var(--vscode-focusBorder, var(--studio-accent));
+        outline-offset: 2px;
+    }
+}
 
 .position-row {
     margin-top: 8px;

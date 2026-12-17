@@ -10,6 +10,7 @@ import {
     Uri,
     Webview,
     commands,
+    env,
     workspace,
     Disposable
 } from 'vscode';
@@ -35,6 +36,7 @@ const PUSH_DEBOUNCE_MS = 120;
  *   { type: 'setConfig', key: string, value: any }
  *   { type: 'scanFolder', playlist: 1 | 2 }
  *   { type: 'pickPlaylistFolder', playlist: 1 | 2 }
+ *   { type: 'copyImageName' }
  *   { type: 'applyDecorations' }
  *
  * Outbound:
@@ -217,6 +219,19 @@ export class StudioViewProvider implements WebviewViewProvider {
                 const playlist = msg.playlist === 2 ? 2 : 1;
                 await commands.executeCommand('backgroundCover.pickPlaylistFolder', playlist);
                 this.pushState();
+                return;
+            }
+
+            case 'copyImageName': {
+                const cfg = workspace.getConfiguration('backgroundCover');
+                const imagePath = resolveCurrentImagePath(cfg.get<string>('imagePath') || '');
+                const name = path.basename(imagePath || '');
+                if (!name) { return; }
+                try {
+                    await env.clipboard.writeText(name);
+                } catch (e) {
+                    console.error('[BackgroundCover] Failed to copy image name:', e);
+                }
                 return;
             }
         }
