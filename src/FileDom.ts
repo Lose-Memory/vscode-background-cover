@@ -10,13 +10,12 @@ import * as fse from 'fs-extra';
 import { getContext } from './global';
 import { getSessionHash, getWindowCssFileName, isPerWindowEnabled } from './windowBackground';
 import { detectPatchStateFromFile, PatchState, BOOTSTRAP_VERSION } from './patchState';
-import { expandPathVariables, hasFileExtension, isVideoFile, pickRandomFromFolder } from './pathUtil';
+import { expandPathVariables, hasFileExtension, pickRandomFromFolder } from './pathUtil';
 import {
     getCorruptionWarningCss,
     getTransitionDeclaration,
     getTransitionReducedMotionCss,
     resolveBlendModeDeclaration,
-    resolveBlendModeValue,
     resolveThemeBlendRules
 } from './backgroundCss';
 import { IMAGE_FADE_JS, PRELOAD_IMAGE_JS } from './loaderFragments';
@@ -24,7 +23,6 @@ import { getImagePosition } from './imagePositions';
 import {
     clearPatchBlock,
     hasPatchBlock,
-    patchMediaCsp,
     restoreMediaCsp,
     patchCodeServerWorkbenchHtml,
     clearCodeServerWorkbenchHtmlPatch
@@ -169,9 +167,8 @@ const RELATIVE_URL_PLACEHOLDER = '__BACKGROUND_COVER_BASE__';
 // 桌面端 workbench 的 CSP 只允许 media-src 'self'，本地视频经 vscode-file:// 由
 // main.js 的 net.fetch(file://) 代理返回时缺少 Accept-Ranges（Electron 43 起不再
 // 为 file:// 补 Range 头），Chromium 150 的 <video> 因此报 "no supported sources"。
-// 修复方案：渲染层把 vscode-file 的视频 fetch 成 blob 再播放，并放行 CSP 的
-// media-src blob:/data:。这里记录需要同步放开 media-src 的 HTML 入口文件
-// （主 workbench + sessions 辅助窗口共用同一份 CSP 规则）。
+// 旧版本曾为视频背景放行 CSP 的 media-src blob:/data:；现在只保留卸载时
+// 还原这些 HTML 入口文件的清理逻辑（主 workbench + sessions 辅助窗口）。
 const DESKTOP_HTML_ENTRIES = [
     path.join(APP_OUT_PATH, 'vs', 'code', 'electron-browser', 'workbench', 'workbench.html'),
     path.join(APP_OUT_PATH, 'vs', 'sessions', 'electron-browser', 'sessions.html')
@@ -431,7 +428,6 @@ export class FileDom {
     private bakJsContent: string = '';
     private workConfig: WorkspaceConfiguration;
     private initializePromise?: Promise<void>;
-    private isVideo: boolean = false;
     /** 当前图片的长宽比（宽/高），0 表示未知；竖图纵向取景用它判断是否偏移。 */
     private imageAspect: number = 0;
     // 原始本地路径：initializeImage 会把 imagePath 改写成 vscode-file:// URL，
@@ -480,14 +476,9 @@ export class FileDom {
         });
     }
 
-    // 检测是否为视频文件
-    private checkIsVideo(filePath: string): boolean {
-        return isVideoFile(filePath);
-    }
-
     /**
      * 若 imagePath 指向一个本地文件夹（无扩展名且是目录），随机返回其中一张
-     * 图片/视频的完整路径；URL、data:、单文件或不存在一律返回 undefined。
+     * 图片的完整路径；URL、data:、单文件或不存在一律返回 undefined。
      */
     private async resolveFolderBackground(): Promise<string | undefined> {
         const lower = this.imagePath.toLowerCase();
@@ -518,8 +509,6 @@ export class FileDom {
 
         let lowerPath = this.imagePath.toLowerCase();
 
-        this.isVideo = this.checkIsVideo(this.imagePath);
-
         if (
             !lowerPath.startsWith('http://') &&
             !lowerPath.startsWith('https://') &&
@@ -530,20 +519,14 @@ export class FileDom {
                     const assetUrl = await this.prepareCodeServerAsset(this.imagePath);
                     if (assetUrl) {
                         this.imagePath = assetUrl;
-                    } else if (!this.isVideo) {
-                        await this.imageToBase64();
                     } else {
-                        this.localImgToVsc();
+                        await this.imageToBase64();
                     }
                 } else {
                     this.localImgToVsc();
                 }
             } catch (e) {
-                if (!this.isVideo) {
-                    await this.imageToBase64();
-                } else {
-                    this.localImgToVsc();
-                }
+                await this.imageToBase64();
             }
         }
     }
@@ -561,16 +544,6 @@ export class FileDom {
         await this.ensureBackup();
 
         const patched = await this.applyPatch();
-        if (patched) {
-            // 视频背景依赖渲染层 fetch(vscode-file://).blob() 播放，须放行 CSP 的
-            // media-src。主窗口 + 辅助窗口(sessions) 的 HTML 都要同步处理，
-            // 缺文件（老版本 VSCode）时静默跳过。
-            try {
-                await this.patchMediaCspForEntries();
-            } catch (e) {
-                console.warn('[FileDom] Failed to patch media CSP:', e);
-            }
-        }
         return patched;
     }
 
@@ -1006,10 +979,7 @@ export class FileDom {
     }
 
     /**
-     * 视频背景修复（一）：放行 workbench CSP 的 media-src，允许渲染层用
-     * blob:/data: 播放本地/在线视频。只改含 CSP meta 的 HTML 入口文件，
-     * 幂等（重复安装不叠加）。入口列表桌面端覆盖主窗口 + sessions 辅助窗口，
-     * code-server 复用 selectedWorkbench.html。
+     * 清理旧版本视频背景补丁放进 HTML 的 media-src 放行项（卸载时调用）。
      */
     private getMediaCspEntries(): string[] {
         const entries: string[] = [];
@@ -1025,23 +995,6 @@ export class FileDom {
             }
         }
         return entries;
-    }
-
-    private async patchMediaCspForEntries(): Promise<void> {
-        for (const htmlPath of this.getMediaCspEntries()) {
-            try {
-                const raw = await this.getContent(htmlPath);
-                const patched = patchMediaCsp(raw);
-                if (patched !== raw) {
-                    await this.writeWithPermission(htmlPath, patched);
-                    if (htmlPath.indexOf('workbench.html') !== -1) {
-                        console.log(`[FileDom] media CSP patched in ${htmlPath}`);
-                    }
-                }
-            } catch (e) {
-                console.warn(`[FileDom] Failed to patch media CSP in ${htmlPath}:`, e);
-            }
-        }
     }
 
     private async restoreMediaCspForEntries(): Promise<void> {
@@ -1378,30 +1331,6 @@ export class FileDom {
 
         let cssPath = this.escapeTemplateLiteral(rawPath);
 
-        if (this.isVideo) {
-            const config = {
-                url: rawPath,
-                opacity: opacity,
-                blur: this.blur,
-                // A4: auto 模式注入 CSS 变量，主题切换由 :has() 即时适配
-                blendMode: resolveBlendModeValue(this.blendModel),
-                // A6: 视频元素同样支持淡入淡出（loader 的 applyVideo 读取该字段）
-                transition: this.transitionEnabled
-            };
-            // Escape backticks and ${} for template literal safety, but keep backslashes as is (JSON stringified)
-            const jsonConfig = JSON.stringify(config)
-                .replace(/`/g, '\\`')
-                .replace(/\$\{/g, '\\${');
-
-            return `
-            /*background-cover-video-start*/
-            ${jsonConfig}
-            /*background-cover-video-end*/
-            ${resolveThemeBlendRules(this.blendModel)}
-            ${getCorruptionWarningCss()}
-            `;
-        }
-
         return `
         body::before{
             content: "";
@@ -1435,140 +1364,6 @@ export class FileDom {
         const cssFileName = this.escapeTemplateLiteral(CUSTOM_CSS_FILE_NAME);
         const workbenchJsName = this.escapeTemplateLiteral(selectedWorkbench.js);
         const relativePlaceholder = this.escapeTemplateLiteral(RELATIVE_URL_PLACEHOLDER);
-
-        const videoSetup = `
-            function applyVideo(targetWindow, config) {
-                try {
-                    const doc = targetWindow && targetWindow.document;
-                    if (!doc || !doc.body) return;
-                    let video = doc.getElementById('background-cover-video');
-                    if (!config) {
-                        if (video) {
-                            if (video.__bgcObjectUrl) {
-                                try { URL.revokeObjectURL(video.__bgcObjectUrl); } catch (e) {}
-                            }
-                            video.remove();
-                        }
-                        return;
-                    }
-                    if (!video) {
-                        video = doc.createElement('video');
-                        video.id = 'background-cover-video';
-                        video.autoplay = true;
-                        video.loop = true;
-                        video.muted = true;
-                        video.style.position = 'absolute';
-                        video.style.top = '0';
-                        video.style.left = '0';
-                        video.style.width = '100%';
-                        video.style.height = '100%';
-                        video.style.objectFit = 'cover';
-                        video.style.zIndex = '2';
-                        video.style.pointerEvents = 'none';
-                        doc.body.prepend(video);
-                    }
-
-                    let url = config.url;
-                    const loc = targetWindow.location;
-                    if (loc && url.toLowerCase().startsWith('http://') && loc.protocol === 'https:') {
-                        url = url.replace(/^http:\\/\\//i, 'https://');
-                    }
-
-                    if (!video.loop) video.loop = true;
-                    if (!video.muted) video.muted = true;
-
-                    video.style.opacity = config.opacity + '';
-                    video.style.filter = 'blur(' + config.blur + 'px)';
-                    video.style.mixBlendMode = config.blendMode;
-
-                    // A6: 视频切换同样支持淡入淡出（尊重系统"减少动态效果"）
-                    if (config.transition) {
-                        var reducedMotion = (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
-                        video.style.transition = reducedMotion ? 'none' : 'opacity .25s ease, filter .25s ease';
-                    }
-
-                    // B1: vscode-file 协议由 main.js 的 net.fetch(file://) 代理，Electron 43
-                    // 起不再补 Accept-Ranges/206，Chromium 150 的 <video> 直接报
-                    // "no supported sources"。把 vscode-file 的视频 fetch 成完整 blob
-                    // 再用 object URL 播放，绕开协议层对 Range 的依赖。
-                    if (url.toLowerCase().startsWith('vscode-file:')) {
-                        var currentObj = video.__bgcObjectUrl;
-                        if (currentObj && video.__bgcSourceUrl === url) {
-                            // 同一文件已加载过，无需重新 fetch。
-                            if (video.paused) {
-                                video.play().catch(function(e) {
-                                    if (e.name !== 'AbortError') {
-                                        console.error('BackgroundCover video play error:', e);
-                                    }
-                                });
-                            }
-                            return;
-                        }
-                        fetch(url).then(function(r) {
-                            if (!r.ok) throw new Error('vscode-file fetch failed: ' + r.status);
-                            return r.blob();
-                        }).then(function(blob) {
-                            var nextUrl = URL.createObjectURL(blob);
-                            var prevObj = video.__bgcObjectUrl;
-                            video.__bgcObjectUrl = nextUrl;
-                            video.__bgcSourceUrl = url;
-                            video.src = nextUrl;
-                            if (prevObj) {
-                                try { URL.revokeObjectURL(prevObj); } catch (e) {}
-                            }
-                            return video.play();
-                        }).catch(function(e) {
-                            console.error('BackgroundCover video blob load error:', e);
-                            // 降级：直接挂 vscode-file 地址（老版本 Electron 仍可播放）。
-                            if (video.src !== url) {
-                                video.src = url;
-                            }
-                            if (video.paused) {
-                                video.play().catch(function(e2) {
-                                    if (e2.name !== 'AbortError') {
-                                        console.error('BackgroundCover video play error:', e2);
-                                    }
-                                });
-                            }
-                        });
-                        return;
-                    }
-
-                    let currentSrc = video.src;
-                    let newSrc = url;
-                    try {
-                        if (currentSrc !== newSrc && decodeURIComponent(currentSrc) !== decodeURIComponent(newSrc)) {
-                            // 从 blob 切回直链时，回收旧的 object URL。
-                            if (video.__bgcObjectUrl) {
-                                try { URL.revokeObjectURL(video.__bgcObjectUrl); } catch (e) {}
-                                video.__bgcObjectUrl = null;
-                                video.__bgcSourceUrl = null;
-                            }
-                            video.src = newSrc;
-                        }
-                    } catch (e) {
-                        if (currentSrc !== newSrc) {
-                            if (video.__bgcObjectUrl) {
-                                try { URL.revokeObjectURL(video.__bgcObjectUrl); } catch (e) {}
-                                video.__bgcObjectUrl = null;
-                                video.__bgcSourceUrl = null;
-                            }
-                            video.src = newSrc;
-                        }
-                    }
-
-                    if (video.paused) {
-                        video.play().catch(e => {
-                            if (e.name !== 'AbortError') {
-                                console.error('BackgroundCover video play error:', e);
-                            }
-                        });
-                    }
-                } catch (e) {
-                    console.error('[BackgroundCover] applyVideo error:', e);
-                }
-            }
-        `;
 
         return `
         (function() {
@@ -1778,8 +1573,6 @@ export class FileDom {
             function activeCssUrl() {
                 return window.__backgroundCoverCssUrl || cssUrl;
             }
-            
-            ${videoSetup}
 
             // A6: 换图淡入淡出片段（background-image 不可过渡，用 opacity 模拟交叉淡化）
             ${IMAGE_FADE_JS}
@@ -1803,7 +1596,7 @@ export class FileDom {
 
             // Track auxiliary windows opened by VSCode (e.g. the new AgentView "Open Agents Window",
             // floating editor windows, etc.). Each auxiliary window is a separate Electron BrowserWindow
-            // with its own document/body, so we must mirror the <style> and <video> into each.
+            // with its own document/body, so we must mirror the <style> into each.
             // The set lives on window so it survives dynamic-script reloads; otherwise windows
             // captured by a previous generation would stop receiving background updates.
             if (!window.__backgroundCoverAuxWindows) {
@@ -1811,7 +1604,6 @@ export class FileDom {
             }
             const auxWindows = window.__backgroundCoverAuxWindows;
             let lastCss = '';
-            let lastVideoConfig = null;
 
             function isWindowAlive(w) {
                 try {
@@ -1831,7 +1623,6 @@ export class FileDom {
                     // Auxiliary windows may not allow property writes during init.
                 }
                 applyStyle(w, lastCss);
-                applyVideo(w, lastVideoConfig);
             }
 
             function applyToAll() {
@@ -1928,20 +1719,6 @@ export class FileDom {
                 fetch(url).then(r => r.text()).then(css => {
                     const resolvedCss = replaceRelativeTokens(css, getCssBaseHref(currentCssUrl) || cssBaseHref);
                     lastCss = resolvedCss;
-
-                    const match = resolvedCss.match(/\\/\\*background-cover-video-start\\*\\/([\\s\\S]*?)\\/\\*background-cover-video-end\\*\\//);
-                    if (match) {
-                        try {
-                            const config = JSON.parse(match[1]);
-                            config.url = replaceRelativeTokens(config.url, cssBaseHref);
-                            lastVideoConfig = config;
-                        } catch(e) {
-                            console.error('[BackgroundCover] Video config parse error:', e);
-                            lastVideoConfig = null;
-                        }
-                    } else {
-                        lastVideoConfig = null;
-                    }
 
                     // A5: 换图前先预加载目标图片，避免首帧闪烁（最长等待 2s）
                     return preloadBackgroundImage(resolvedCss);

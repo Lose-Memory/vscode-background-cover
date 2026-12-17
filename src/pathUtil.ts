@@ -2,7 +2,7 @@
  * 本地路径工具（借鉴 shalldie/vscode-background 的 AbsPatchGenerator）：
  * - expandPathVariables：展开 `~/`（用户目录）、`${ENV}`、`$ENV`；
  * - hasFileExtension：无扩展名的路径视为文件夹；
- * - listImagesInFolder：递归扫描文件夹下的图片/视频文件（大小写不敏感）。
+ * - listImagesInFolder：递归扫描文件夹下的图片文件（大小写不敏感）。
  *
  * 纯逻辑模块，不依赖 vscode API，方便单元测试。
  */
@@ -10,10 +10,9 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
-/** 与 PickList.listFolderImages / FileDom.checkIsVideo 保持一致的支持类型。 */
+/** 支持的图片扩展名（与 PickList.listFolderImages 保持一致）。 */
 export const MEDIA_EXTS = [
-    '.svg', '.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp', '.jfif',
-    '.mp4', '.webm', '.ogg', '.mov'
+    '.svg', '.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp', '.jfif'
 ];
 
 /**
@@ -44,16 +43,9 @@ export function hasFileExtension(p: string): boolean {
     return /\.[^\\/]+$/.test(p);
 }
 
-export const VIDEO_EXTS = ['.mp4', '.webm', '.ogg', '.mov'];
-
 export function isSupportedMedia(name: string): boolean {
     const lower = name.toLowerCase();
     return MEDIA_EXTS.some((ext) => lower.endsWith(ext));
-}
-
-export function isVideoFile(name: string): boolean {
-    const lower = name.toLowerCase().split(/[?#]/)[0];
-    return VIDEO_EXTS.some((ext) => lower.endsWith(ext));
 }
 
 /** 扫描上限：防止把整个 ~/ 或网盘挂载目录同步递归一遍卡住扩展宿主。 */
@@ -111,7 +103,7 @@ function readDirListing(dir: string, mtimeMs: number, force: boolean): DirListin
 }
 
 /**
- * 递归扫描文件夹下的图片/视频文件（深度优先，目录按字母序保证结果稳定）。
+ * 递归扫描文件夹下的图片文件（深度优先，目录按字母序保证结果稳定）。
  * 只返回文件，忽略子目录与不可读条目；空/不存在/非目录返回 []。
  * maxDepth 为向下递归的层数（0 = 只看当前目录）。
  * 有深度与数量上限；按目录 mtime 增量枚举，只有内容变过的目录才会被重新读取。
@@ -174,7 +166,7 @@ export function listImagesInFolder(folder: string, maxDepth: number = FOLDER_SCA
 }
 
 /**
- * 若 input 展开后是一个本地目录，随机返回其中一张图片/视频的完整路径；
+ * 若 input 展开后是一个本地目录，随机返回其中一张图片的完整路径；
  * 否则返回 undefined（保持调用方原有单文件/URL 逻辑）。
  */
 export function pickRandomFromFolder(input: string, maxDepth: number = FOLDER_SCAN_DEFAULT_DEPTH): string | undefined {

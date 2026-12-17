@@ -1,310 +1,204 @@
 <template>
     <div class="local-gallery">
-        <!-- 播放列表切换：两个列表各自一个目录，其余设置共用 -->
-        <el-card class="switch-card" shadow="never">
-            <div class="playlist-row">
-                <el-radio-group
-                    :model-value="config.activePlaylist"
-                    size="small"
-                    class="playlist-group"
-                    @change="onPlaylistChange"
-                >
-                    <el-radio-button label="1">{{ t('playlistLabel', { n: 1 }) }}</el-radio-button>
-                    <el-radio-button label="2">{{ t('playlistLabel', { n: 2 }) }}</el-radio-button>
-                </el-radio-group>
-                <el-button link type="primary" class="folder-pick" :title="activeFolder || t('notSet')" @click="onAddDir">
-                    {{ activeFolder ? t('changeFolder') : t('chooseFolder') }}
-                </el-button>
-            </div>
-            <div class="playlist-hint">{{ t('playlistSwitchHint') }}</div>
-        </el-card>
-        <!-- Quick actions header -->
-        <div class="actions-bar">
-            <el-button type="primary" size="small" @click="onPick">
-                <el-icon><Plus /></el-icon>
-                {{ t('selectImage') }}
-            </el-button>
-        </div>
-
-        <!-- Folder library (in-panel replacement for the native QuickPick after "Add Folder") -->
-        <el-card v-if="activeFolder" class="grid-card" shadow="never">
+        <el-card v-for="n in playlists" :key="n" class="playlist-card" shadow="never">
             <template #header>
-                <div class="folder-header">
+                <div class="playlist-header">
                     <span class="card-title">
                         <el-icon><FolderOpened /></el-icon>
-                        {{ t('folderLibrary') }}
-                        <el-tag size="small" round>{{ state.folderImagesTruncated ? '≥' : '' }}{{ state.folderImagesTotal }}</el-tag>
+                        {{ t('playlistLabel', { n }) }}
                     </span>
-                    <span class="folder-path" :title="activeFolder">
-                        {{ shortFolder }}
-                    </span>
+                    <el-tag v-if="isActive(n)" size="small" round>{{ t('playlistActiveTag') }}</el-tag>
                 </div>
             </template>
 
-            <div class="scan-bar">
-                <el-button size="small" :loading="scanning" :disabled="scanning" @click="onScan">
-                    <el-icon v-if="!scanning"><DataAnalysis /></el-icon>
-                    {{ scanning ? t('scanning') : t('scanFolder') }}
+            <div class="folder-row">
+                <span class="folder-path" :title="folderFor(n)">{{ shortFolder(folderFor(n)) || t('notSet') }}</span>
+                <el-button size="small" @click="onPickFolder(n)">
+                    {{ folderFor(n) ? t('changeFolder') : t('chooseFolder') }}
                 </el-button>
-                <span class="scan-status" :title="scanStatus">{{ scanStatus }}</span>
             </div>
 
-            <div v-if="state.folderScan" class="scan-block">
+            <div class="playlist-actions">
+                <el-button type="primary" size="small" :disabled="isActive(n)" @click="onSelectPlaylist(n)">
+                    {{ isActive(n) ? t('playlistSelected') : t('playlistSelect') }}
+                </el-button>
+                <el-button
+                    size="small"
+                    :loading="scanning === n"
+                    :disabled="!folderFor(n) || (scanning !== null && scanning !== n)"
+                    @click="onScan(n)"
+                >
+                    <el-icon v-if="scanning !== n"><DataAnalysis /></el-icon>
+                    {{ scanning === n ? t('scanning') : t('scanFolder') }}
+                </el-button>
+            </div>
+
+            <div class="scan-status" :title="scanStatus(n)">{{ scanStatus(n) }}</div>
+
+            <div v-if="scanFor(n)" class="scan-block">
                 <div class="scan-summary">
                     <span class="scan-summary-text">
-                        {{ t('scanTotal', { n: state.folderScan.total }) }}
-                        <span class="stat-h">{{ t('scanHorizontal', { n: state.folderScan.horizontal }) }}</span>
-                        <span class="stat-p">{{ t('scanPortrait', { n: state.folderScan.portrait }) }}</span>
+                        {{ t('scanTotal', { n: scanFor(n)?.total ?? 0 }) }}
+                        <span class="stat-h">{{ t('scanHorizontal', { n: scanFor(n)?.horizontal ?? 0 }) }}</span>
+                        <span class="stat-p">{{ t('scanPortrait', { n: scanFor(n)?.portrait ?? 0 }) }}</span>
                     </span>
-                    <el-button link type="primary" size="small" class="scan-toggle" @click="scanOpen = !scanOpen">
-                        {{ scanOpen ? t('scanDetailsCollapse') : t('scanDetailsExpand') }}
-                        <el-icon><component :is="scanOpen ? ArrowUp : ArrowDown" /></el-icon>
+                    <el-button link type="primary" size="small" class="scan-toggle" @click="toggleScanDetails(n)">
+                        {{ isScanOpen(n) ? t('scanDetailsCollapse') : t('scanDetailsExpand') }}
+                        <el-icon><component :is="isScanOpen(n) ? ArrowUp : ArrowDown" /></el-icon>
                     </el-button>
                 </div>
                 <el-collapse-transition>
-                    <div v-show="scanOpen" class="scan-stats">
+                    <div v-show="isScanOpen(n)" class="scan-stats">
                         <div class="stat-row">
-                            <span>{{ t('scanMeasured', { n: state.folderScan.measured }) }}</span>
-                            <span v-if="state.folderScan.unknown">{{ t('scanUnknown', { n: state.folderScan.unknown }) }}</span>
+                            <span>{{ t('scanMeasured', { n: scanFor(n)?.measured ?? 0 }) }}</span>
+                            <span v-if="scanFor(n)?.unknown">{{ t('scanUnknown', { n: scanFor(n)?.unknown ?? 0 }) }}</span>
                         </div>
                         <div class="stat-row stat-range">
                             {{ t('scanRatioRange', {
-                                median: formatRatio(state.folderScan.medianRatio),
-                                min: formatRatio(state.folderScan.minRatio),
-                                max: formatRatio(state.folderScan.maxRatio)
+                                median: formatRatio(scanFor(n)?.medianRatio),
+                                min: formatRatio(scanFor(n)?.minRatio),
+                                max: formatRatio(scanFor(n)?.maxRatio)
                             }) }}
                         </div>
                         <div class="bucket-list">
-                            <div v-for="b in state.folderScan.buckets" :key="b.key" class="bucket">
+                            <div v-for="b in scanFor(n)?.buckets ?? []" :key="b.key" class="bucket">
                                 <span class="bucket-key">{{ b.key }}</span>
-                                <span class="bucket-track"><i :style="{ width: bucketWidth(b.count) }"></i></span>
+                                <span class="bucket-track"><i :style="{ width: bucketWidth(n, b.count) }"></i></span>
                                 <span class="bucket-count">{{ b.count }}</span>
                             </div>
                         </div>
                     </div>
                 </el-collapse-transition>
             </div>
-
-            <el-empty
-                v-if="state.folderImages.length === 0"
-                :description="t('folderLibraryEmpty')"
-                :image-size="60"
-            />
-            <div v-else>
-                <div class="thumb-grid">
-                    <button
-                        v-for="img in pagedFolderImages"
-                        :key="img.path"
-                        type="button"
-                        class="thumb"
-                        :class="{ 'is-active': img.path === config.imagePath, 'is-filtered': isFilteredOut(img) }"
-                        :title="thumbTitle(img)"
-                        :aria-label="t('thumbSelectLabel', { name: img.name })"
-                        :aria-pressed="img.path === config.imagePath"
-                        @click="onApplyFolderImage(img.path)"
-                    >
-                        <div class="thumb-fallback">
-                            <el-icon><component :is="isVideoPath(img.path) ? VideoCamera : Picture" /></el-icon>
-                        </div>
-                        <div v-if="isVideoPath(img.path)" class="thumb-kind">
-                            <el-icon><VideoCamera /></el-icon>
-                        </div>
-                        <div v-else-if="img.ratio" class="thumb-ratio">{{ formatRatio(img.ratio) }}</div>
-                        <div class="thumb-name">{{ img.name }}</div>
-                        <div v-if="img.path === config.imagePath" class="thumb-badge">
-                            <el-icon><Check /></el-icon>
-                        </div>
-                    </button>
-                </div>
-                <div v-if="folderTotalPages > 1" class="folder-pager">
-                    <el-pagination
-                        :current-page="folderPage"
-                        :page-size="folderPageSize"
-                        :total="state.folderImages.length"
-                        layout="prev, pager, next"
-                        :pager-count="5"
-                        small
-                        background
-                        @current-change="onFolderPageChange"
-                    />
-                </div>
-                <div
-                    v-if="state.folderImagesTotal > state.folderImages.length"
-                    class="folder-more"
-                >
-                    <template v-if="state.folderImagesTruncated">
-                        {{ t('folderLibraryMoreTruncated', { n: state.folderImages.length }) }}
-                    </template>
-                    <template v-else>
-                        {{ t('folderLibraryMore', { n: state.folderImagesTotal, shown: state.folderImages.length }) }}
-                    </template>
-                </div>
-            </div>
         </el-card>
-
-        <!-- 当前列表还没选目录：只给提示，目录入口统一在上方切换卡 -->
-        <el-card v-else class="grid-card" shadow="never">
-            <el-empty :description="t('playlistEmpty', { n: config.activePlaylist })" :image-size="60" />
-        </el-card>
-
     </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
-import { ArrowDown, ArrowUp, Plus, FolderOpened, Picture, Check, VideoCamera, DataAnalysis } from '@element-plus/icons-vue';
+import { reactive, ref } from 'vue';
+import { ArrowDown, ArrowUp, FolderOpened, DataAnalysis } from '@element-plus/icons-vue';
 import { useI18n } from '../composables/useI18n';
 import { useBridge } from '../composables/useBridge';
-import { config, state } from '../composables/useStore';
-import { ActionType } from '../constants';
-import { isVideoPath } from '../utils/media';
+import { config, state, type FolderScanSummary } from '../composables/useStore';
+
+type PlaylistNo = 1 | 2;
+type PlaylistKey = '1' | '2';
 
 const { t } = useI18n();
 const bridge = useBridge();
 
-// 当前播放列表的目录：图库列表、目录扫描与「来源目录」都跟着它走
-const activeFolder = computed(() => (config.activePlaylist === '2' ? config.playlist2Folder : config.playlist1Folder));
+const playlists: PlaylistNo[] = [1, 2];
+const scanning = ref<PlaylistNo | null>(null);
+const scanProgress = ref<{ playlist: PlaylistNo; done: number; total: number } | null>(null);
+const scanErrors = reactive<Record<PlaylistKey, string>>({ '1': '', '2': '' });
+const scanOpen = reactive<Record<PlaylistKey, boolean>>({ '1': false, '2': false });
 
-/** 切换播放列表：只换目录，其余设置两个列表共用；后端会立刻从新列表随机换一张。 */
-function onPlaylistChange(value: string | number | boolean | undefined) {
-    const next = String(value) === '2' ? '2' : '1';
-    if (next === config.activePlaylist) { return; }
-    // 先本地切换让选择器立刻响应，随后后端回推真实状态。
-    config.activePlaylist = next;
-    bridge.post({ type: 'setConfig', key: 'activePlaylist', value: next });
+function pKey(n: PlaylistNo): PlaylistKey {
+    return n === 2 ? '2' : '1';
 }
 
-const shortFolder = computed(() => {
-    const p = activeFolder.value || '';
+function folderFor(n: PlaylistNo): string {
+    return n === 2 ? config.playlist2Folder : config.playlist1Folder;
+}
+
+function shortFolder(p: string): string {
     if (!p) { return ''; }
     return p.length > 28 ? '…' + p.slice(-27) : p;
-});
-
-const folderPageSize = 100;
-const folderPage = ref(1);
-const folderTotalPages = computed(() => Math.max(1, Math.ceil(state.folderImages.length / folderPageSize)));
-const pagedFolderImages = computed(() => {
-    const start = (folderPage.value - 1) * folderPageSize;
-    return state.folderImages.slice(start, start + folderPageSize);
-});
-function onFolderPageChange(p: number) { folderPage.value = p; }
-
-// Reset to page 1 whenever the folder source or list size changes.
-watch(activeFolder, () => { folderPage.value = 1; });
-watch(() => state.folderImages.length, () => {
-    if (folderPage.value > folderTotalPages.value) { folderPage.value = 1; }
-});
-
-/* ---------- 目录扫描：统计目录内每张图的长宽比 ---------- */
-const scanning = ref(false);
-const scanProgress = ref<{ done: number; total: number } | null>(null);
-const scanError = ref('');
-// 扫描详情默认收起，只留一行摘要
-const scanOpen = ref(false);
-
-const scanStatus = computed(() => {
-    if (scanning.value && scanProgress.value) {
-        return t('scanProgress', { done: scanProgress.value.done, total: scanProgress.value.total });
-    }
-    if (scanError.value) { return scanError.value; }
-    const s = state.folderScan;
-    return s ? t('scanDone', { n: s.measured }) : t('scanStatusIdle');
-});
-
-function onScan() {
-    scanError.value = '';
-    scanProgress.value = null;
-    scanning.value = true;
-    bridge.post({ type: 'scanFolder' });
 }
 
-bridge.on('scanProgress', (msg: any) => { scanProgress.value = msg?.data ?? null; });
-bridge.on('scanResult', (msg: any) => {
-    scanning.value = false;
-    scanProgress.value = null;
-    const payload = msg?.data;
-    scanError.value = payload?.error ? String(payload.error) : '';
-});
+function isActive(n: PlaylistNo): boolean {
+    return String(n) === config.activePlaylist;
+}
+
+function scanFor(n: PlaylistNo): FolderScanSummary | null {
+    return state.playlistScans[pKey(n)] ?? null;
+}
+
+function isScanOpen(n: PlaylistNo): boolean {
+    return !!scanOpen[pKey(n)];
+}
+
+function toggleScanDetails(n: PlaylistNo) {
+    const key = pKey(n);
+    scanOpen[key] = !scanOpen[key];
+}
+
+function scanStatus(n: PlaylistNo): string {
+    if (scanning.value === n && scanProgress.value) {
+        return t('scanProgress', { done: scanProgress.value.done, total: scanProgress.value.total });
+    }
+    const err = scanErrors[pKey(n)];
+    if (err) { return err; }
+    const s = scanFor(n);
+    return s ? t('scanDone', { n: s.measured }) : t('scanStatusIdle');
+}
 
 function formatRatio(v?: number): string {
     return typeof v === 'number' && Number.isFinite(v) ? v.toFixed(2) : '—';
 }
 
-const maxBucketCount = computed(() => {
-    const buckets = state.folderScan?.buckets ?? [];
-    return Math.max(1, ...buckets.map(b => b.count));
+function bucketWidth(n: PlaylistNo, count: number): string {
+    const buckets = scanFor(n)?.buckets ?? [];
+    const max = Math.max(1, ...buckets.map(b => b.count));
+    return `${Math.max(2, Math.round((count / max) * 100))}%`;
+}
+
+function onPickFolder(n: PlaylistNo) {
+    bridge.post({ type: 'pickPlaylistFolder', playlist: n });
+}
+
+function onSelectPlaylist(n: PlaylistNo) {
+    if (isActive(n)) { return; }
+    const next = pKey(n);
+    // 先本地切换让界面立刻响应，随后后端回推真实状态。
+    config.activePlaylist = next;
+    bridge.post({ type: 'setConfig', key: 'activePlaylist', value: next });
+}
+
+function onScan(n: PlaylistNo) {
+    const key = pKey(n);
+    scanErrors[key] = '';
+    scanProgress.value = null;
+    scanning.value = n;
+    bridge.post({ type: 'scanFolder', playlist: n });
+}
+
+bridge.on('scanProgress', (msg: any) => {
+    const d = msg?.data;
+    if (!d) { return; }
+    const n: PlaylistNo = d.playlist === 2 ? 2 : 1;
+    scanning.value = n;
+    scanProgress.value = {
+        playlist: n,
+        done: Number(d.done) || 0,
+        total: Number(d.total) || 0
+    };
 });
-function bucketWidth(count: number): string {
-    return `${Math.max(2, Math.round((count / maxBucketCount.value) * 100))}%`;
-}
 
-/* ---------- 长宽比角标与「会被筛选掉」的提示 ---------- */
-const filterThreshold = computed(() => {
-    const v = Number(config.aspectThreshold);
-    return Number.isFinite(v) && v > 0 ? v : 1.3;
+bridge.on('scanResult', (msg: any) => {
+    const d = msg?.data ?? {};
+    const n: PlaylistNo = d.playlist === 2 ? 2 : 1;
+    if (scanning.value === n) { scanning.value = null; }
+    scanProgress.value = null;
+    if (d.error) {
+        scanErrors[pKey(n)] = String(d.error);
+    }
 });
-
-function thumbTitle(img: { name: string; width?: number; height?: number; ratio?: number }): string {
-    if (!img.width || !img.height) { return img.name; }
-    return `${img.name}\n` + t('scanDims', {
-        w: img.width,
-        h: img.height,
-        r: formatRatio(img.ratio ?? img.width / img.height)
-    });
-}
-
-function isFilteredOut(img: { ratio?: number }): boolean {
-    if (!config.aspectFilterEnabled || !img.ratio) { return false; }
-    return img.ratio < filterThreshold.value;
-}
-
-function onPick()      { bridge.post({ type: 'runAction', action: ActionType.SelectPictures }); }
-function onAddDir()    { bridge.post({ type: 'runAction', action: ActionType.AddDirectory }); }
-function onApplyFolderImage(path: string) {
-    bridge.post({ type: 'setConfig', key: 'imagePath', value: path });
-}
 </script>
 
 <style lang="scss" scoped>
 .local-gallery { display: flex; flex-direction: column; gap: 12px; }
 
-.actions-bar {
-    display: flex;
-    gap: 8px;
-    .el-button { flex: 1 1 0; }
-}
+.playlist-card :deep(.el-card__header) { padding: 8px 12px; }
+.playlist-card :deep(.el-card__body)   { padding: 10px 12px; }
 
-/* ---------- 播放列表切换 ---------- */
-.switch-card :deep(.el-card__body) { padding: 8px 12px; }
-
-.playlist-row {
+.playlist-header {
     display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: 8px;
+    width: 100%;
 }
-
-.playlist-group {
-    display: flex;
-    flex: 1 1 auto;
-    min-width: 0;
-    :deep(.el-radio-button) { flex: 1 1 0; }
-    :deep(.el-radio-button__inner) { width: 100%; }
-}
-
-.folder-pick {
-    flex: 0 0 auto;
-    font-size: 11px;
-}
-
-.playlist-hint {
-    margin-top: 6px;
-    font-size: 10px;
-    line-height: 15px;
-    color: var(--vscode-descriptionForeground);
-}
-
-.grid-card :deep(.el-card__header) { padding: 8px 12px; }
-.grid-card :deep(.el-card__body)   { padding: 10px 12px; }
 
 .card-title {
     display: inline-flex;
@@ -316,141 +210,35 @@ function onApplyFolderImage(path: string) {
     .el-icon { color: var(--studio-accent); }
 }
 
-.thumb-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(86px, 1fr));
-    gap: 10px;
+.folder-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
 }
 
-.thumb {
-    // <button> 重置：保持与原 <div> 一致的外观
-    appearance: none;
-    display: block;
-    width: 100%;
-    margin: 0;
-    padding: 0;
-    font: inherit;
-    color: inherit;
-    text-align: inherit;
-    position: relative;
-    border-radius: 6px;
-    overflow: hidden;
-    cursor: pointer;
-    background: var(--studio-input-bg);
-    border: 1px solid rgba(120, 140, 200, 0.18);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
-    transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
-    &:hover {
-        transform: translateY(-2px);
-        border-color: rgba(108, 140, 255, 0.45);
-        box-shadow:
-            0 10px 24px rgba(108, 140, 255, 0.25),
-            0 0 0 1px rgba(108, 140, 255, 0.25);
-    }
-    &.is-active {
-        border-color: var(--studio-accent);
-        box-shadow:
-            0 0 0 2px var(--studio-accent),
-            0 10px 24px rgba(108, 140, 255, 0.35);
-    }
-    &:focus-visible {
-        outline: 2px solid var(--vscode-focusBorder, var(--studio-accent));
-        outline-offset: 2px;
-    }
-}
-
-.thumb-kind {
-    position: absolute;
-    top: 6px;
-    left: 6px;
-    padding: 2px 6px;
-    background: rgba(15, 18, 32, 0.7);
-    color: #fff;
-    border-radius: 999px;
+.folder-path {
+    flex: 1 1 auto;
+    min-width: 0;
     font-size: 10px;
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    backdrop-filter: blur(4px);
-    box-shadow: 0 2px 6px rgba(0,0,0,0.35);
-}
-
-.thumb-fallback {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 100%;
-    aspect-ratio: 16 / 10;
     color: var(--vscode-descriptionForeground);
-    font-size: 20px;
-}
-
-.thumb-name {
-    position: absolute;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    padding: 16px 6px 4px;
-    font-size: 10px;
-    color: #fff;
-    background: linear-gradient(to top, rgba(0,0,0,0.7), transparent);
-    white-space: nowrap;
+    font-family: 'Consolas', 'SFMono-Regular', Menlo, monospace;
     overflow: hidden;
     text-overflow: ellipsis;
-    text-align: center;
+    white-space: nowrap;
+    direction: rtl;
+    text-align: left;
 }
 
-.thumb-badge {
-    position: absolute;
-    top: 6px;
-    right: 6px;
-    width: 18px;
-    height: 18px;
-    background: var(--studio-btn-grad);
-    color: #fff;
-    border-radius: 50%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 11px;
-    box-shadow: 0 2px 8px rgba(108, 140, 255, 0.55);
-}
-
-.thumb-ratio {
-    position: absolute;
-    top: 6px;
-    left: 6px;
-    padding: 1px 5px;
-    background: rgba(15, 18, 32, 0.72);
-    color: #fff;
-    border-radius: 4px;
-    font-size: 10px;
-    line-height: 14px;
-    font-family: 'Consolas', 'SFMono-Regular', Menlo, monospace;
-    backdrop-filter: blur(4px);
-    pointer-events: none;
-}
-
-/* 会被比例筛选排除的图片：角标变橙，图库本身仍完整显示 */
-.thumb.is-filtered .thumb-ratio {
-    background: rgba(196, 124, 22, 0.85);
-}
-
-.thumb.is-filtered .thumb-fallback {
-    opacity: 0.62;
-}
-
-/* ---------- 扫描按钮与统计 ---------- */
-.scan-bar {
+.playlist-actions {
     display: flex;
     align-items: center;
     gap: 8px;
-    margin-bottom: 10px;
+    margin-top: 10px;
 }
 
 .scan-status {
-    flex: 1 1 auto;
-    min-width: 0;
+    margin-top: 8px;
     font-size: 11px;
     color: var(--vscode-descriptionForeground);
     white-space: nowrap;
@@ -458,7 +246,7 @@ function onApplyFolderImage(path: string) {
     text-overflow: ellipsis;
 }
 
-.scan-block { margin-bottom: 10px; }
+.scan-block { margin-top: 8px; }
 
 .scan-summary {
     display: flex;
@@ -543,41 +331,5 @@ function onApplyFolderImage(path: string) {
     text-align: right;
     font-family: 'Consolas', 'SFMono-Regular', Menlo, monospace;
     color: var(--vscode-foreground);
-}
-
-.block-btn { width: 100%; }
-
-.folder-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    width: 100%;
-}
-
-.folder-path {
-    font-size: 10px;
-    color: var(--vscode-descriptionForeground);
-    font-family: 'Consolas', 'SFMono-Regular', Menlo, monospace;
-    max-width: 60%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    direction: rtl;
-}
-
-.folder-more {
-    margin-top: 10px;
-    padding: 6px 4px;
-    border-top: var(--studio-divider);
-    font-size: 11px;
-    text-align: center;
-    color: var(--vscode-descriptionForeground);
-}
-
-.folder-pager {
-    display: flex;
-    justify-content: center;
-    margin-top: 10px;
 }
 </style>

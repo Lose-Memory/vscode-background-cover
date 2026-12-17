@@ -10,18 +10,16 @@ import {
     Uri,
     Webview,
     commands,
-    env,
     workspace,
     Disposable
 } from 'vscode';
 import { PickList } from './PickList';
 import { onDidChangeGlobalState } from './global';
 import { resolveCurrentBlur, resolveCurrentImagePath, resolveCurrentOpacity } from './windowBackground';
-import { expandPathVariables, FOLDER_SCAN_MAX_FILES } from './pathUtil';
+import { expandPathVariables } from './pathUtil';
 import { getCachedImageSize, getLatestScan, scanFolderSizes } from './imageStats';
-import { getActivePlaylist, getActivePlaylistFolder, getPlaylistFolder } from './playlists';
+import { getActivePlaylist, getPlaylistFolder } from './playlists';
 import { getImagePosition, setImagePosition } from './imagePositions';
-import { dataDir } from './dataDir';
 
 const PUSH_DEBOUNCE_MS = 120;
 
@@ -35,16 +33,14 @@ const PUSH_DEBOUNCE_MS = 120;
  *   { type: 'ready' }
  *   { type: 'runAction', action: number, path?: string }
  *   { type: 'setConfig', key: string, value: any }
- *   { type: 'scanFolder' }
+ *   { type: 'scanFolder', playlist: 1 | 2 }
+ *   { type: 'pickPlaylistFolder', playlist: 1 | 2 }
  *   { type: 'applyDecorations' }
- *   { type: 'pickDataDir' }
- *   { type: 'resetDataDir' }
- *   { type: 'openExternal', url: string }
  *
  * Outbound:
  *   { type: 'state', data: { config, state } }
- *   { type: 'scanProgress', data: { done, total } }
- *   { type: 'scanResult', data: FolderScanResult | { error } }
+ *   { type: 'scanProgress', data: { playlist, done, total } }
+ *   { type: 'scanResult', data: { playlist, error? } }
  *   { type: 'navigate', tab: 'home'|'advanced' }
  */
 export class StudioViewProvider implements WebviewViewProvider {
@@ -112,33 +108,14 @@ export class StudioViewProvider implements WebviewViewProvider {
         const imagePath = resolveCurrentImagePath(cfg.get<string>('imagePath') || '');
         const imagePathDisplay = this.toWebviewUri(imagePath);
 
-        const folder = expandPathVariables(getActivePlaylistFolder(cfg));
-        let folderImages: { path: string; name: string; width?: number; height?: number; ratio?: number }[] = [];
-        let folderImagesTotal = 0;
-        let folderImagesTruncated = false;
-        try {
-            if (folder && fs.existsSync(folder) && fs.statSync(folder).isDirectory()) {
-                const names = PickList.listFolderImages(folder);
-                folderImagesTotal = names.length;
-                // 扫描有数量上限：达到上限时结果只代表「至少这么多」，不能当成真实总数
-                folderImagesTruncated = folderImagesTotal >= FOLDER_SCAN_MAX_FILES;
-                folderImages = names.slice(0, 2000).map(full => {
-                    const size = getCachedImageSize(full);
-                    return {
-                        path: full,
-                        name: this.basename(full),
-                        width: size?.width,
-                        height: size?.height,
-                        ratio: size ? Math.round((size.width / size.height) * 100) / 100 : undefined
-                    };
-                });
-            }
-        } catch {
-            folderImages = [];
-            folderImagesTotal = 0;
-            folderImagesTruncated = false;
-        }
-        const folderScan = getLatestScan(folder || undefined) ?? null;
+        const scanForFolder = (rawFolder: string) => {
+            const folder = expandPathVariables(rawFolder);
+            return folder ? (getLatestScan(folder) ?? null) : null;
+        };
+        const playlistScans = {
+            '1': scanForFolder(getPlaylistFolder(cfg, 1)),
+            '2': scanForFolder(getPlaylistFolder(cfg, 2))
+        };
 
         let brandLogo = '';
         try {
@@ -162,7 +139,7 @@ export class StudioViewProvider implements WebviewViewProvider {
                     autoRandomOnStartup: cfg.get('autoRandomOnStartup') ?? true,
                     sizeModel: cfg.get('sizeModel') ?? 'cover',
                     blendModel: cfg.get('blendModel') ?? 'auto',
-                    // 当前播放列表与两个列表各自的目录；图库只列当前列表的目录。
+                    // 当前播放列表与两个列表各自的目录
                     activePlaylist: String(getActivePlaylist(cfg)),
                     playlist1Folder: getPlaylistFolder(cfg, 1),
                     playlist2Folder: getPlaylistFolder(cfg, 2),
@@ -178,16 +155,10 @@ export class StudioViewProvider implements WebviewViewProvider {
                         return size ? size.width / size.height : 0;
                     })(),
                     // 单张图片单独设置的纵向位置（null = 跟随全局）
-                    imagePosition: getImagePosition(imagePath) ?? null,
-                    // 数据目录：dataDir 是用户配置值（空 = 默认），dataDirEffective 是实际生效的绝对路径
-                    dataDir: cfg.get<string>('dataDir') || '',
-                    dataDirEffective: dataDir() || ''
+                    imagePosition: getImagePosition(imagePath) ?? null
                 },
                 state: {
-                    folderImages,
-                    folderImagesTotal,
-                    folderImagesTruncated,
-                    folderScan
+                    playlistScans
                 }
             }
         });
@@ -239,22 +210,15 @@ export class StudioViewProvider implements WebviewViewProvider {
                 return;
 
             case 'scanFolder':
-                await this.scanFolder();
+                await this.scanFolder(msg.playlist === 2 ? 2 : 1);
                 return;
 
-            case 'pickDataDir':
-                await commands.executeCommand('backgroundCover.pickDataDir');
+            case 'pickPlaylistFolder': {
+                const playlist = msg.playlist === 2 ? 2 : 1;
+                await commands.executeCommand('backgroundCover.pickPlaylistFolder', playlist);
+                this.pushState();
                 return;
-
-            case 'resetDataDir':
-                await commands.executeCommand('backgroundCover.resetDataDir');
-                return;
-
-            case 'openExternal':
-                if (typeof msg.url === 'string' && /^https:\/\//i.test(msg.url)) {
-                    await env.openExternal(Uri.parse(msg.url));
-                }
-                return;
+            }
         }
     }
 
@@ -264,28 +228,28 @@ export class StudioViewProvider implements WebviewViewProvider {
     }
 
     /**
-     * 统计来源目录内所有图片的尺寸与长宽比（增量：测过且 mtime 未变的图直接复用落盘结果）。
+     * 统计指定播放列表目录内所有图片的尺寸与长宽比（增量：测过且 mtime 未变的图直接复用落盘结果）。
      * 扫描期间按 ~120ms 推送一次进度；结束时无论成功失败都推一次 scanResult。
      */
-    private async scanFolder(): Promise<void> {
+    private async scanFolder(playlist: 1 | 2): Promise<void> {
         const post = (msg: any) => { this.view?.webview.postMessage(msg); };
         if (this.scanning) { return; }
 
         const cfg = workspace.getConfiguration('backgroundCover');
-        const folder = expandPathVariables(getActivePlaylistFolder(cfg));
+        const folder = expandPathVariables(getPlaylistFolder(cfg, playlist));
         let names: string[] = [];
         try {
             if (!folder || !fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) {
-                throw new Error('请先选择来源目录。');
+                throw new Error('请先选择目录。');
             }
             names = PickList.listFolderImages(folder);
         } catch (e: any) {
-            post({ type: 'scanResult', data: { error: String(e?.message || e) } });
+            post({ type: 'scanResult', data: { playlist, error: String(e?.message || e) } });
             return;
         }
 
         if (!names.length) {
-            post({ type: 'scanResult', data: { error: '目录内没有图片或视频。' } });
+            post({ type: 'scanResult', data: { playlist, error: '目录内没有图片。' } });
             return;
         }
 
@@ -293,21 +257,20 @@ export class StudioViewProvider implements WebviewViewProvider {
         try {
             const rawThreshold = Number(cfg.get('aspectThreshold', 1.3));
             const threshold = Number.isFinite(rawThreshold) && rawThreshold > 0 ? rawThreshold : 1.3;
-            post({ type: 'scanProgress', data: { done: 0, total: names.length } });
-            const result = await scanFolderSizes(
+            post({ type: 'scanProgress', data: { playlist, done: 0, total: names.length } });
+            await scanFolderSizes(
                 folder,
                 PickList.getScanDepth(),
                 names,
                 threshold,
-                p => post({ type: 'scanProgress', data: p })
+                p => post({ type: 'scanProgress', data: { playlist, ...p } })
             );
-            post({ type: 'scanResult', data: result });
+            post({ type: 'scanResult', data: { playlist } });
         } catch (e: any) {
-            post({ type: 'scanResult', data: { error: String(e?.message || e) } });
+            post({ type: 'scanResult', data: { playlist, error: String(e?.message || e) } });
         } finally {
             this.scanning = false;
         }
-        // 扫描后每个条目都有尺寸/比例了，重推一次让图库显示角标
         this.pushState();
     }
 
@@ -323,10 +286,6 @@ export class StudioViewProvider implements WebviewViewProvider {
         } catch {
             return '';
         }
-    }
-
-    private basename(p: string): string {
-        return path.basename(p || '');
     }
 
     /** Seed initial allowed roots: extension dist, workspace folders, global/extension storage. */

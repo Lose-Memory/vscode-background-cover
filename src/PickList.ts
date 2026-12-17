@@ -692,7 +692,7 @@ export class PickList {
     private async openFieldDialog(type: number) {
         const isFolders = type === 1 ? false : true;
         const isFiles = type === 2 ? false : true;
-        const filters = type === 1 ? { '图片': ['png', 'jpg', 'gif', 'jpeg', 'jfif', 'webp', 'bmp', 'mp4', 'webm', 'ogg', 'mov'] } : undefined;
+        const filters = type === 1 ? { '图片': ['png', 'jpg', 'gif', 'jpeg', 'jfif', 'webp', 'bmp', 'svg'] } : undefined;
         const folderUris = await window.showOpenDialog({
             canSelectFolders: isFolders,
             canSelectFiles: isFiles,

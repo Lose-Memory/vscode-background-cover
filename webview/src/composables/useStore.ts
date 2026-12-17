@@ -35,19 +35,6 @@ export interface StudioConfig {
     imageAspect: number;
     /** 当前这张图片单独设置的纵向位置；null = 跟随全局 portraitVerticalPosition */
     imagePosition: number | null;
-    /** 用户配置的数据目录；空 = 默认（VS Code 扩展存储目录，卸载会删） */
-    dataDir: string;
-    /** 实际生效的数据目录绝对路径 */
-    dataDirEffective: string;
-}
-
-export interface FolderImage {
-    path: string;
-    name: string;
-    width?: number;
-    height?: number;
-    /** 宽/高，保留两位小数；扫描过后才有 */
-    ratio?: number;
 }
 
 export interface RatioBucket {
@@ -71,11 +58,8 @@ export interface FolderScanSummary {
 }
 
 export interface StudioState {
-    folderImages: FolderImage[];
-    folderImagesTotal: number;
-    /** 目录文件数达到扫描上限，total 只是「至少这么多」 */
-    folderImagesTruncated: boolean;
-    folderScan: FolderScanSummary | null;
+    /** 两个播放列表目录各自最近一次扫描结果 */
+    playlistScans: Record<'1' | '2', FolderScanSummary | null>;
 }
 
 export const config = reactive<StudioConfig>({
@@ -98,15 +82,10 @@ export const config = reactive<StudioConfig>({
     folderScanDepth: 3,
     imageAspect: 0,
     imagePosition: null,
-    dataDir: '',
-    dataDirEffective: '',
 });
 
 export const state = reactive<StudioState>({
-    folderImages: [],
-    folderImagesTotal: 0,
-    folderImagesTruncated: false,
-    folderScan: null
+    playlistScans: { '1': null, '2': null }
 });
 
 export interface StudioBrand {

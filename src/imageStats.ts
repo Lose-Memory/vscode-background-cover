@@ -2,8 +2,8 @@
  * 图片尺寸统计 / 长宽比筛选。
  *
  * - getImageSize：用 sharp 读单张图的长宽（按 EXIF 方向校正），按 mtime 缓存；
- *   视频与读不到尺寸的条目返回 undefined，一律视为「未知」。
- * - filterByMinAspect：随机换图时抽样筛掉长宽比不达标的图片（视频直接放行），
+ *   读不到尺寸的条目返回 undefined，一律视为「未知」。
+ * - filterByMinAspect：随机换图时抽样筛掉长宽比不达标的图片，
  *   不需要事先扫描，也就不会因为目录变化而拿到过期结果。
  * - scanFolderSizes：图库「扫描目录」按钮用的统计（落盘到 globalStorage）。扫描是
  *   增量的：落盘记录里存了每张图的 mtime，mtime 没变的图直接复用上次的宽高，
@@ -13,7 +13,6 @@
  */
 import * as fs from 'fs';
 import { dataFile } from './dataDir';
-import { isVideoFile } from './pathUtil';
 
 export interface ImageSize {
     width: number;
@@ -129,9 +128,9 @@ function cacheSize(filePath: string, mtimeMs: number, size: ImageSize | undefine
     sizeCache.set(filePath, { mtimeMs, size });
 }
 
-/** 读取图片的显示尺寸（已按 EXIF 方向校正）；视频 / 不存在 / 读不到返回 undefined。 */
+/** 读取图片的显示尺寸（已按 EXIF 方向校正）；不存在 / 读不到返回 undefined。 */
 export async function getImageSize(filePath: string): Promise<ImageSize | undefined> {
-    if (!filePath || isVideoFile(filePath)) { return undefined; }
+    if (!filePath) { return undefined; }
     const sharp = loadSharp();
     if (!sharp) { return undefined; }
 
@@ -194,7 +193,7 @@ export async function getImageAspect(filePath: string): Promise<number | undefin
 /**
  * 从候选里抽样挑出长宽比 >= minRatio 的图片，最多 want 张、最多查 maxChecks 张。
  * minRatio <= 0 表示不筛选，直接等概率返回全部候选。
- * 视频 / 读不到尺寸的条目直接放行（用户明确要求忽略视频比例）。
+ * 读不到尺寸的条目直接放行。
  */
 export async function filterByMinAspect(
     files: string[],
@@ -228,11 +227,11 @@ export interface FolderScanResult {
     folder: string;
     depth: number;
     scannedAt: number;
-    /** 目录内媒体总数（含视频）。 */
+    /** 目录内图片总数。 */
     total: number;
     /** 成功读到尺寸的图片数。 */
     measured: number;
-    /** 视频 / 读不到尺寸的数量。 */
+    /** 读不到尺寸的数量。 */
     unknown: number;
     /** 长宽比 >= threshold 的数量。 */
     horizontal: number;
@@ -307,27 +306,24 @@ export async function scanFolderSizes(
             const file = files[index];
 
             let size: ImageSize | undefined;
-            let key: string | undefined;
+            let key: string | undefined = relativePathKey(folder, file);
             let mtimeMs: number | undefined;
-            if (!isVideoFile(file)) {
-                key = relativePathKey(folder, file);
-                try {
-                    const stat = fs.statSync(file);
-                    if (stat.isFile()) { mtimeMs = stat.mtimeMs; }
-                } catch {
-                    // 枚举后又被删掉：按未知处理
+            try {
+                const stat = fs.statSync(file);
+                if (stat.isFile()) { mtimeMs = stat.mtimeMs; }
+            } catch {
+                // 枚举后又被删掉：按未知处理
+            }
+            if (key !== undefined && mtimeMs !== undefined) {
+                const old = previous[key];
+                if (old && old[2] === mtimeMs && old[0] > 0 && old[1] > 0) {
+                    size = { width: old[0], height: old[1] };
+                    // 顺手填内存缓存，图库角标不用再读盘
+                    cacheSize(file, mtimeMs, size);
                 }
-                if (key !== undefined && mtimeMs !== undefined) {
-                    const old = previous[key];
-                    if (old && old[2] === mtimeMs && old[0] > 0 && old[1] > 0) {
-                        size = { width: old[0], height: old[1] };
-                        // 顺手填内存缓存，图库角标不用再读盘
-                        cacheSize(file, mtimeMs, size);
-                    }
-                }
-                if (!size) {
-                    size = await getImageSize(file);
-                }
+            }
+            if (!size) {
+                size = await getImageSize(file);
             }
 
             if (size) {
