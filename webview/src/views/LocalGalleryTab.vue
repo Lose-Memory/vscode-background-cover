@@ -103,20 +103,8 @@
                         :aria-pressed="img.path === config.imagePath"
                         @click="onApplyFolderImage(img.path)"
                     >
-                        <video
-                            v-if="img.display && isVideoPath(img.path)"
-                            :src="img.display"
-                            :aria-label="t('videoThumbLabel', { name: img.name })"
-                            muted
-                            loop
-                            playsinline
-                            preload="none"
-                            @mouseenter="onHover($event, true)"
-                            @mouseleave="onHover($event, false)"
-                        />
-                        <img v-else-if="thumbSrc(img)" :src="thumbSrc(img)" :alt="img.name" loading="lazy" />
-                        <div v-else class="thumb-fallback" :class="{ 'is-pending': isThumbPending(img.path) }">
-                            <el-icon><Picture /></el-icon>
+                        <div class="thumb-fallback">
+                            <el-icon><component :is="isVideoPath(img.path) ? VideoCamera : Picture" /></el-icon>
                         </div>
                         <div v-if="isVideoPath(img.path)" class="thumb-kind">
                             <el-icon><VideoCamera /></el-icon>
@@ -163,11 +151,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { ArrowDown, ArrowUp, Plus, FolderOpened, Picture, Check, VideoCamera, DataAnalysis } from '@element-plus/icons-vue';
 import { useI18n } from '../composables/useI18n';
 import { useBridge } from '../composables/useBridge';
-import { config, state, thumbs, thumbMisses } from '../composables/useStore';
+import { config, state } from '../composables/useStore';
 import { ActionType } from '../constants';
 import { isVideoPath } from '../utils/media';
 
@@ -206,43 +194,6 @@ watch(activeFolder, () => { folderPage.value = 1; });
 watch(() => state.folderImages.length, () => {
     if (folderPage.value > folderTotalPages.value) { folderPage.value = 1; }
 });
-
-/**
- * 网格里展示缩略图而不是原图：视频与生成失败的条目回退到原文件。
- */
-function thumbSrc(img: { path: string; display: string }): string {
-    if (isVideoPath(img.path)) { return ''; }
-    return thumbs[img.path] || (thumbMisses[img.path] ? img.display : '');
-}
-
-/** 已请求但还没回来的缩略图：显示成脉动的骨架，而不是「没有这张图」。 */
-function isThumbPending(p: string): boolean {
-    return requestedThumbs.has(p) && !thumbs[p] && !thumbMisses[p];
-}
-
-const requestedThumbs = reactive(new Set<string>());
-const pendingThumbPaths = computed(() => {
-    const out: string[] = [];
-    const push = (p: string) => {
-        if (!p || isVideoPath(p) || thumbs[p] || thumbMisses[p] || requestedThumbs.has(p)) { return; }
-        out.push(p);
-    };
-    pagedFolderImages.value.forEach(i => push(i.path));
-    return out;
-});
-
-watch(pendingThumbPaths, (paths) => {
-    const batch = paths.slice(0, 40);
-    if (!batch.length) { return; }
-    batch.forEach(p => requestedThumbs.add(p));
-    bridge.post({ type: 'thumbnailsRequest', paths: batch });
-    // 万一消息丢了，20 秒后允许重试，否则这些格子会一直空着
-    window.setTimeout(() => {
-        batch.forEach(p => {
-            if (!thumbs[p] && !thumbMisses[p]) { requestedThumbs.delete(p); }
-        });
-    }, 20000);
-}, { immediate: true, flush: 'post' });
 
 /* ---------- 目录扫描：统计目录内每张图的长宽比 ---------- */
 const scanning = ref(false);
@@ -311,19 +262,6 @@ function onPick()      { bridge.post({ type: 'runAction', action: ActionType.Sel
 function onAddDir()    { bridge.post({ type: 'runAction', action: ActionType.AddDirectory }); }
 function onApplyFolderImage(path: string) {
     bridge.post({ type: 'setConfig', key: 'imagePath', value: path });
-}
-
-function onHover(ev: Event, entering: boolean) {
-    const el = ev.currentTarget as HTMLVideoElement | null;
-    if (!el) { return; }
-    if (entering) {
-        // preload="none"：网格里的视频默认不拉取任何数据，悬停时才开始加载并播放
-        if (el.preload !== 'auto') { el.preload = 'auto'; }
-        el.play().catch(() => { /* autoplay blocked */ });
-    } else {
-        el.pause();
-        try { el.currentTime = 0; } catch { /* noop */ }
-    }
 }
 </script>
 
@@ -419,13 +357,6 @@ function onHover(ev: Event, entering: boolean) {
         outline: 2px solid var(--vscode-focusBorder, var(--studio-accent));
         outline-offset: 2px;
     }
-    img, video {
-        width: 100%;
-        aspect-ratio: 16 / 10;
-        object-fit: cover;
-        display: block;
-        background: #000;
-    }
 }
 
 .thumb-kind {
@@ -452,16 +383,6 @@ function onHover(ev: Event, entering: boolean) {
     aspect-ratio: 16 / 10;
     color: var(--vscode-descriptionForeground);
     font-size: 20px;
-}
-
-/* 缩略图还在生成：脉动一下，别让用户以为这些图不存在 */
-.thumb-fallback.is-pending {
-    animation: thumb-pulse 1.1s ease-in-out infinite;
-}
-
-@keyframes thumb-pulse {
-    0%, 100% { opacity: 0.35; }
-    50% { opacity: 0.85; }
 }
 
 .thumb-name {
@@ -515,8 +436,7 @@ function onHover(ev: Event, entering: boolean) {
     background: rgba(196, 124, 22, 0.85);
 }
 
-.thumb.is-filtered img,
-.thumb.is-filtered video {
+.thumb.is-filtered .thumb-fallback {
     opacity: 0.62;
 }
 

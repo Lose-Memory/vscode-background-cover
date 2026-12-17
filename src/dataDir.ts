@@ -1,5 +1,5 @@
 /*
- * @Description: 插件自己的数据（缩略图、单图取景位置、目录扫描结果）存放在哪。
+ * @Description: 插件自己的数据（单图取景位置、目录扫描结果）存放在哪。
  * 默认放在扩展的 globalStorage 里，而 VS Code 卸载扩展时会递归删除该目录；
  * 配置 backgroundCover.dataDir 后改存到用户指定目录，卸载扩展不再影响这些数据。
  * 只涉及本插件自己的文件，不碰 VS Code 或其它扩展的配置。
@@ -10,7 +10,6 @@ import { workspace } from 'vscode';
 import { getContext } from './global';
 
 export const DATA_DIR_KEY = 'dataDir';
-export const THUMBNAILS_SUBDIR = 'thumbnails';
 
 /** 落盘的文件名（与各自模块里的常量保持一致） */
 const DATA_FILES = ['image-positions.json', 'image-stats.json'];
@@ -80,16 +79,6 @@ export function migrateData(from: string | undefined, to: string | undefined): n
     };
     for (const name of DATA_FILES) {
         copyOne(path.join(from, name), path.join(to, name));
-    }
-    const thumbsFrom = path.join(from, THUMBNAILS_SUBDIR);
-    try {
-        for (const name of fs.readdirSync(thumbsFrom)) {
-            if (name.endsWith('.webp')) {
-                copyOne(path.join(thumbsFrom, name), path.join(to, THUMBNAILS_SUBDIR, name));
-            }
-        }
-    } catch {
-        // 旧目录没有缩略图，忽略
     }
     return copied;
 }

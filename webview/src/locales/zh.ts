@@ -76,7 +76,7 @@ export default {
 
     dataSection:          '数据存储',
     dataDirLabel:         '数据目录',
-    dataDirHint:          '缩略图、单图取景位置、目录扫描结果都存在这里。默认在 VS Code 的扩展目录下，卸载扩展会一起删除；换到自己的文件夹后，卸载不会动这些数据（只存本插件自己的数据）。',
+    dataDirHint:          '单图取景位置、目录扫描结果都存在这里。默认在 VS Code 的扩展目录下，卸载扩展会一起删除；换到自己的文件夹后，卸载不会动这些数据（只存本插件自己的数据）。',
     chooseDataDir:        '选择文件夹',
     resetDataDir:         '恢复默认',
 
@@ -110,6 +110,5 @@ export default {
     themeOverwatchShort:    '守望',
     logoAlt:                '扩展图标',
     previewAlt:             '当前背景预览',
-    thumbSelectLabel:       '设为背景：{name}',
-    videoThumbLabel:        '视频：{name}'
+    thumbSelectLabel:       '设为背景：{name}'
 };

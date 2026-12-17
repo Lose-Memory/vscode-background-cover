@@ -7,14 +7,13 @@
  *   不需要事先扫描，也就不会因为目录变化而拿到过期结果。
  * - scanFolderSizes：图库「扫描目录」按钮用的统计（落盘到 globalStorage）。扫描是
  *   增量的：落盘记录里存了每张图的 mtime，mtime 没变的图直接复用上次的宽高，
- *   只有新增/改动过的图才真正用 sharp 解码。
+ *   只有新增/改动过的图才真正读取尺寸元数据。
  *
  * sharp 是可选依赖，加载失败时整个模块降级为「未知」，不影响壁纸本身。
  */
 import * as fs from 'fs';
 import { dataFile } from './dataDir';
 import { isVideoFile } from './pathUtil';
-import { getThumbnail } from './thumbnails';
 
 export interface ImageSize {
     width: number;
@@ -44,7 +43,7 @@ const sizeCache = new Map<string, { mtimeMs: number; size?: ImageSize }>();
 const SIZE_CACHE_MAX = 60_000;
 
 // --- 扫描结果落盘 ---------------------------------------------------------
-// 只存「目录一次扫描的结论 + 相对路径的宽高」，重启后直接复用：统计卡片、缩略图
+// 只存「目录一次扫描的结论 + 相对路径的宽高」，重启后直接复用：统计卡片、图库
 // 角标、随机换图筛选都还能用，不需要用户再扫一遍。
 const STATS_FILE_NAME = 'image-stats.json';
 const MAX_STATS_FOLDERS = 3;
@@ -267,9 +266,6 @@ export interface ScanProgress {
 }
 
 const SCAN_CONCURRENCY = 8;
-/** 图库最多展示 2000 张（StudioViewProvider 的 slice 上限），超出的不必预生成缩略图 */
-const THUMB_SCAN_LIMIT = 2000;
-
 let latestScan: FolderScanResult | undefined;
 
 /** 当前会话最近一次扫描结果（会话内没有则回落到落盘数据）；folder 不匹配时视为没有结果。 */
@@ -347,11 +343,6 @@ export async function scanFolderSizes(
                 }
             }
             done += 1;
-            // 扫描时顺手把缩略图生成好：图库第一次打开就能直接看到，不用再逐张等。
-            // 图库最多展示 THUMB_SCAN_LIMIT 张，超出的不必预先压。
-            if (index < THUMB_SCAN_LIMIT && !isVideoFile(file)) {
-                await getThumbnail(file);
-            }
             const now = Date.now();
             if (onProgress && (done === total || now - lastReport > 120)) {
                 lastReport = now;

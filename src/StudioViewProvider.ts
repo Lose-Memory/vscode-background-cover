@@ -18,7 +18,6 @@ import { PickList } from './PickList';
 import { onDidChangeGlobalState } from './global';
 import { resolveCurrentBlur, resolveCurrentImagePath, resolveCurrentOpacity } from './windowBackground';
 import { expandPathVariables, FOLDER_SCAN_MAX_FILES } from './pathUtil';
-import { getThumbnail } from './thumbnails';
 import { getCachedImageSize, getLatestScan, scanFolderSizes } from './imageStats';
 import { getActivePlaylist, getActivePlaylistFolder, getPlaylistFolder } from './playlists';
 import { getImagePosition, setImagePosition } from './imagePositions';
@@ -36,7 +35,6 @@ const PUSH_DEBOUNCE_MS = 120;
  *   { type: 'ready' }
  *   { type: 'runAction', action: number, path?: string }
  *   { type: 'setConfig', key: string, value: any }
- *   { type: 'thumbnailsRequest', paths: string[] }
  *   { type: 'scanFolder' }
  *   { type: 'applyDecorations' }
  *   { type: 'pickDataDir' }
@@ -115,7 +113,7 @@ export class StudioViewProvider implements WebviewViewProvider {
         const imagePathDisplay = this.toWebviewUri(imagePath);
 
         const folder = expandPathVariables(getActivePlaylistFolder(cfg));
-        let folderImages: { path: string; display: string; name: string; width?: number; height?: number; ratio?: number }[] = [];
+        let folderImages: { path: string; name: string; width?: number; height?: number; ratio?: number }[] = [];
         let folderImagesTotal = 0;
         let folderImagesTruncated = false;
         try {
@@ -128,7 +126,6 @@ export class StudioViewProvider implements WebviewViewProvider {
                     const size = getCachedImageSize(full);
                     return {
                         path: full,
-                        display: this.toWebviewUri(full),
                         name: this.basename(full),
                         width: size?.width,
                         height: size?.height,
@@ -237,32 +234,6 @@ export class StudioViewProvider implements WebviewViewProvider {
                 return;
             }
 
-            case 'thumbnailsRequest': {
-                const paths: string[] = Array.isArray(msg.paths)
-                    ? msg.paths.filter((p: unknown): p is string => typeof p === 'string' && p.length > 0)
-                    : [];
-                const items: Array<{ path: string; display: string }> = [];
-                const queue = paths.slice(0, 60);
-                // 并行生成：一张大图解码要 100~800ms，串行时一整页要几十秒，图库就像加载不出来。
-                const THUMB_CONCURRENCY = 6;
-                let cursor = 0;
-                const worker = async (): Promise<void> => {
-                    while (cursor < queue.length) {
-                        const p = queue[cursor];
-                        cursor += 1;
-                        const thumb = await getThumbnail(p);
-                        items.push({ path: p, display: thumb ? this.toWebviewUri(thumb) : '' });
-                    }
-                };
-                await Promise.all(
-                    Array.from({ length: Math.min(THUMB_CONCURRENCY, queue.length) }, () => worker())
-                );
-                if (items.length && this.view) {
-                    await this.view.webview.postMessage({ type: 'thumbnails', items });
-                }
-                return;
-            }
-
             case 'applyDecorations':
                 await this.applyDecorations();
                 return;
@@ -336,7 +307,7 @@ export class StudioViewProvider implements WebviewViewProvider {
         } finally {
             this.scanning = false;
         }
-        // 扫描后每个缩略图都有尺寸/比例了，重推一次让图库显示角标
+        // 扫描后每个条目都有尺寸/比例了，重推一次让图库显示角标
         this.pushState();
     }
 
