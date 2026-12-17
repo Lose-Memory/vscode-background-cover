@@ -22,3 +22,7 @@ tsconfig.json
 vsc-extension-quickstart.md
 tslint.json
 my_local_data/
+.agents/**
+.remember/**
+versions/**
+test_image01.png

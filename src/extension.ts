@@ -25,7 +25,7 @@ import { dataDir, migrateData } from './dataDir';
 import { reloadImagePositions } from './imagePositions';
 import { reloadPersistedStats } from './imageStats';
 import { StudioViewProvider } from './StudioViewProvider';
-import { hasCurrentImageRecord, hasCurrentSessionRecord, resolveCurrentImagePath, setCurrentBlur, setCurrentImagePath, setCurrentOpacity } from './windowBackground';
+import { adoptSettingsLevelValue, consumeSelfWrittenLevel, hasCurrentImageRecord, hasCurrentSessionRecord, resolveCurrentImagePath, setCurrentBlur, setCurrentImagePath, setCurrentOpacity } from './windowBackground';
 import { migrateLegacyFolder } from './playlists';
 
 
@@ -126,6 +126,13 @@ export function activate(context: ExtensionContext) {
 			// 切换播放列表：立刻从新列表随机换一张，让用户马上看到变化。
 			void PickList.applyActivePlaylist();
 		}
+		if (e.affectsConfiguration('backgroundCover.opacity') || e.affectsConfiguration('backgroundCover.blur')) {
+			// 直接改 settings.json / 设置界面的透明度、模糊度也要立即生效，不必重载窗口。
+			// affectsConfiguration 只在本次事件回调内可靠，先同步取好受影响的键再走异步处理。
+			const opacityChanged = e.affectsConfiguration('backgroundCover.opacity');
+			const blurChanged = e.affectsConfiguration('backgroundCover.blur');
+			void syncLevelSettings(opacityChanged, blurChanged);
+		}
 	}));
 
 	let randomCommand = commands.registerCommand('extension.backgroundCover.refresh', () => { PickList.randomUpdateBackground(); });
@@ -225,6 +232,40 @@ export function activate(context: ExtensionContext) {
 	// 不再需要监听主题变化并弹窗确认 / 重打补丁 / 重载窗口。
 
 	// 安装/升级后不再弹「更新内容」提示：用户明确不希望重装后被弹窗打断。
+}
+
+/**
+ * settings.json / 设置界面里直接改透明度、模糊度后立即重新应用（#252 附带问题）。
+ * - 共用模式：配置本身就是生效值，重新应用一次即可；
+ * - 独立模式：窗口/工作区记录优先，必须先把新值采纳为当前窗口的记录，否则改动
+ *   会被旧记录遮蔽，看起来"改了没反应"（要重载窗口才会回落）。
+ *   注意：改用户级(User)设置会被每个已打开窗口采纳，即覆盖各窗口已保存的独立值；
+ *   工作区级设置只影响该工作区，不会写成无 folder 窗口的全局兜底。
+ * 扩展自己在共用模式下回写 settings.json 也会触发本事件，用 self-written 标记跳过，
+ * 避免同一次改动被应用两遍。
+ */
+async function syncLevelSettings(opacityChanged: boolean, blurChanged: boolean): Promise<void> {
+	try {
+		const config = workspace.getConfiguration('backgroundCover');
+		let shouldApply = false;
+		if (opacityChanged && !consumeSelfWrittenLevel('opacity', config.get<number>('opacity'))) {
+			// 'shared' 表示共用模式下配置本身就是生效值，必须重新应用；'adopted' 表示
+			// 已写成当前窗口记录；'skipped'（值非法）则什么都不用做。
+			if (await adoptSettingsLevelValue(config, 'opacity') !== 'skipped') {
+				shouldApply = true;
+			}
+		}
+		if (blurChanged && !consumeSelfWrittenLevel('blur', config.get<number>('blur'))) {
+			if (await adoptSettingsLevelValue(config, 'blur') !== 'skipped') {
+				shouldApply = true;
+			}
+		}
+		if (shouldApply) {
+			PickList.needAutoUpdate(workspace.getConfiguration('backgroundCover'));
+		}
+	} catch (error) {
+		console.error('[BackgroundCover] failed to apply opacity/blur setting change:', error);
+	}
 }
 
 // 检查 VSCode 版本是否变化

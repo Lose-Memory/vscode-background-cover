@@ -9,3 +9,7 @@ webview/dist
 .temp/
 
 my_local_data/
+
+*.png
+*.jpg
+*.jpeg

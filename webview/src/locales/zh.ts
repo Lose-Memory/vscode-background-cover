@@ -16,7 +16,6 @@ export default {
     inputPath:         '输入 URL',
     confirm:           '确定',
     cancel:            '取消',
-
     autoRandom:        '自动随机',
     enabled:           '启用',
     interval:          '间隔 (秒)',
@@ -88,6 +87,7 @@ export default {
     sizeModeNotCenter:      '原始尺寸（居中）',
     sizeModeNotRightBottom: '原始尺寸（右下角）',
     sizeModeNotRightTop:    '原始尺寸（右上角）',
+    sizeModeNotLeftTop:     '原始尺寸（左上角）',
     sizeModeNotLeft:        '原始尺寸（靠左）',
     sizeModeNotRight:       '原始尺寸（靠右）',
     sizeModeNotTop:         '原始尺寸（靠上）',

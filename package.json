@@ -2,7 +2,7 @@
     "name": "background-cover",
     "displayName": "background-cover",
     "description": "Add a picture you like to cover the entire vscode background (Hot Reload Supported). / 添加你喜欢的图片覆盖整个vscode背景（支持热更新）",
-    "version": "3.10.4",
+"version": "3.13.0",
     "publisher": "manasxx",
     "engines": {
         "vscode": "^1.38.0"
@@ -168,6 +168,7 @@
                         "not_center",
                         "not_right_bottom",
                         "not_right_top",
+                        "not_left_top",
                         "not_left",
                         "not_right",
                         "not_top",
@@ -231,12 +232,12 @@
         "compile": "tsc -p ./",
         "watch": "tsc -watch -p ./",
         "package": "vsce package",
-        "build:webview": "cd webview && npm install --silent && npm run build",
+        "build:webview": "cd webview && npm run build",
         "watch:webview": "cd webview && npm run dev",
         "test": "npm run compile && node ./node_modules/vscode/bin/test",
         "test:newfeatures": "npm run compile && node scripts/test-new-features.js",
         "test:autorefresh": "npm run compile && node scripts/test-auto-refresh.js",
-        "test:unit": "npm run compile && node scripts/test-config-update.js && node scripts/test-auto-refresh.js && node scripts/test-new-features.js",
+"test:unit": "npm run compile && node scripts/test-config-update.js && node scripts/test-css-refresh.js && node scripts/test-auto-refresh.js && node scripts/test-new-features.js",
         "check": "tslint -p ./"
     },
     "devDependencies": {
@@ -246,7 +247,7 @@
         "@types/node": "^22.9.0",
         "@types/proper-lockfile": "^4.1.4",
         "@types/vscode": "^1.30.0",
-        "@vscode/test-electron": "^2.3.2",
+"@vscode/test-electron": "^2.3.2",
         "@vscode/vsce": "^3.9.2",
         "typescript": "^4.5.4"
     },
